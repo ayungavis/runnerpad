@@ -1,3 +1,4 @@
+mod add;
 mod doctor;
 mod error;
 mod list;
@@ -6,13 +7,13 @@ mod update;
 use std::{
     env,
     io::{self, Write},
-    path::PathBuf,
+    path::{self, PathBuf},
     process::ExitCode,
 };
 
 use clap::{Parser, Subcommand};
 use error::CliError;
-use runner::Platform;
+use runner::{Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome};
 
 #[derive(Debug, Parser)]
@@ -24,6 +25,16 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[command(about = "Register a runner for a repo")]
+    Add {
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        repo: RepoName,
+        #[arg(
+            long,
+            help = "Accept that strangers' pull requests could run code on this machine"
+        )]
+        allow_public: bool,
+    },
     #[command(about = "Check this machine and every runner, and print how to fix problems")]
     Doctor {
         #[arg(long, help = "Print JSON for scripts and agents")]
@@ -57,9 +68,13 @@ fn report(error: CliError) -> io::Result<()> {
 }
 
 fn run(cli: &Cli) -> Result<(), CliError> {
-    match cli.command {
-        Command::Doctor { json } => doctor::run(&runner_home()?, github(), json)?,
-        Command::List { json } => list::run(&runner_home()?, &github()?, json)?,
+    match &cli.command {
+        Command::Add { repo, allow_public } => {
+            let platform = platform()?;
+            add::run(&runner_home()?, &github()?, platform, repo, *allow_public)?;
+        }
+        Command::Doctor { json } => doctor::run(&runner_home()?, github(), *json)?,
+        Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Update => {
             let platform = platform()?;
             update::run(&runner_home()?, &github()?, platform)?;
@@ -83,6 +98,7 @@ fn runner_home() -> Result<RunnerHome, CliError> {
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .or_else(|| env::home_dir().map(|home| home.join(".runnerpad")))
+        .and_then(|home| path::absolute(home).ok())
         .map(RunnerHome::new)
         .ok_or(CliError::NoHome)
 }

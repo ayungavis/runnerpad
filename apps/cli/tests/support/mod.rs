@@ -4,6 +4,9 @@
     reason = "test support shared by several test files"
 )]
 
+#[cfg(target_os = "macos")]
+pub mod release;
+
 use std::{
     collections::HashMap,
     fs,
@@ -75,6 +78,18 @@ impl Machine {
         )
         .unwrap();
         path
+    }
+
+    #[cfg(unix)]
+    pub fn install_app(&self, config: &str) {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let app = self.home().join("dist/2.339.1");
+        fs::create_dir_all(app.join("bin")).unwrap();
+        fs::write(app.join("config.sh"), format!("#!/bin/sh\n{config}\n")).unwrap();
+        fs::set_permissions(app.join("config.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(app.join("bin/tool"), "tool").unwrap();
+        symlink("tool", app.join("bin/link")).unwrap();
+        symlink("2.339.1", self.home().join("dist/current")).unwrap();
     }
 
     pub fn install_service(&self, folder: &str) {
@@ -184,13 +199,18 @@ fn respond(mut stream: &TcpStream, responses: &Responses) {
         .filter(|line| line.to_ascii_lowercase().starts_with("authorization:"))
         .collect();
     let path = request.split(' ').nth(1).unwrap();
+    let path = if request.starts_with("POST ") {
+        format!("POST {path}")
+    } else {
+        path.to_owned()
+    };
     let is_allowed = if path.starts_with("/download/") {
         logins.is_empty()
     } else {
         logins.len() == 1 && logins[0].eq_ignore_ascii_case("authorization: Bearer good-token")
     };
     let response = if is_allowed {
-        responses.lock().unwrap().get(path).cloned()
+        responses.lock().unwrap().get(&path).cloned()
     } else {
         Some(Response::new(401, b"{}"))
     }

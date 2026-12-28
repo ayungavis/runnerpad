@@ -26,6 +26,11 @@ impl RepoName {
         format!("{}__{}", self.owner, self.name)
     }
 
+    #[must_use]
+    pub fn label(&self) -> String {
+        self.name.to_ascii_lowercase()
+    }
+
     fn new(owner: &str, name: &str) -> Result<Self, InvalidRepoName> {
         let is_owner = owner.starts_with(|c: char| c.is_ascii_alphanumeric())
             && owner
@@ -83,6 +88,11 @@ mod tests {
             "me/_x"
         );
         assert_eq!(RepoName::from_folder("notes"), Err(InvalidRepoName));
+    }
+
+    #[test]
+    fn labels_jobs_with_the_lowercase_repo_name() {
+        assert_eq!(RepoName::parse("Me/My-App").unwrap().label(), "my-app");
     }
 
     proptest! {

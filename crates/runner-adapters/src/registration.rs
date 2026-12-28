@@ -1,0 +1,119 @@
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+use runner::RepoName;
+use secrecy::{ExposeSecret, SecretString};
+
+use crate::{RunnerHome, app::remove_folder};
+
+const MAX_NAME_LENGTH: usize = 64;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegisterError {
+    #[error("the repo already has a runner in {0}")]
+    Exists(PathBuf),
+    #[error("could not read this Mac's name")]
+    NoHostName,
+    #[error("GitHub's runner app could not register the runner")]
+    Refused,
+    #[error("could not prepare {path}")]
+    Folder { path: PathBuf, source: io::Error },
+}
+
+impl RunnerHome {
+    pub fn check_unused(&self, repo: &RepoName) -> Result<(), RegisterError> {
+        let folder = self.path().join("repos").join(repo.folder());
+        let is_used = [".runner", ".credentials", ".service", "_work"]
+            .iter()
+            .any(|file| match folder.join(file).symlink_metadata() {
+                Ok(_) => true,
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            });
+        if is_used {
+            Err(RegisterError::Exists(folder))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn register(&self, repo: &RepoName, token: &SecretString) -> Result<(), RegisterError> {
+        self.check_unused(repo)?;
+        let folder = self.path().join("repos").join(repo.folder());
+        let failed = |source| RegisterError::Folder {
+            path: folder.clone(),
+            source,
+        };
+        let name: String = format!("{}-{}", host_name()?, repo.label())
+            .chars()
+            .take(MAX_NAME_LENGTH)
+            .collect();
+        remove_folder(&folder).map_err(failed)?;
+        let registered = copy_folder(&self.path().join("dist/current"), &folder)
+            .and_then(|()| configure(&folder, repo, &name, token));
+        if matches!(registered, Ok(true)) {
+            return Ok(());
+        }
+        remove_folder(&folder).map_err(failed)?;
+        registered.map_err(failed)?;
+        Err(RegisterError::Refused)
+    }
+}
+
+fn configure(folder: &Path, repo: &RepoName, name: &str, token: &SecretString) -> io::Result<bool> {
+    Command::new(folder.join("config.sh"))
+        .current_dir(folder)
+        .args(["--unattended", "--url"])
+        .arg(format!("https://github.com/{repo}"))
+        .args(["--name", name, "--labels", &repo.label()])
+        .args(["--work", "_work", "--replace"])
+        .env("ACTIONS_RUNNER_INPUT_TOKEN", token.expose_secret())
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .stdin(Stdio::null())
+        .stdout(io::stderr())
+        .status()
+        .map(|status| status.success())
+}
+
+fn host_name() -> Result<String, RegisterError> {
+    let output = Command::new("scutil")
+        .args(["--get", "LocalHostName"])
+        .output()
+        .map_err(|_| RegisterError::NoHostName)?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if name.is_empty() {
+        Err(RegisterError::NoHostName)
+    } else {
+        Ok(name)
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else if kind.is_symlink() {
+            copy_link(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+#[cfg(not(unix))]
+fn copy_link(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}

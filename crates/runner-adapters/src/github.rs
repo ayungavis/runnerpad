@@ -7,9 +7,9 @@ use runner::{GitHub, GitHubError, Platform, RegisteredRunner, RepoName};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, de::DeserializeOwned};
 use ureq::{
-    Agent,
+    Agent, Body, RequestBuilder,
     config::RedirectAuthHeaders,
-    http::{Uri, uri::Scheme},
+    http::{Response, Uri, uri::Scheme},
 };
 
 const PAGE_SIZE: usize = 100;
@@ -49,6 +49,11 @@ struct Label {
 #[derive(Deserialize)]
 struct Repo {
     private: bool,
+}
+
+#[derive(Deserialize)]
+struct Registration {
+    token: SecretString,
 }
 
 #[derive(Deserialize)]
@@ -131,23 +136,42 @@ impl GitHubApi {
         Ok(response.into_body().into_reader())
     }
 
+    pub fn registration_token(&self, repo: &RepoName) -> Result<SecretString, GitHubError> {
+        let path = format!("/repos/{repo}/actions/runners/registration-token");
+        let response = self
+            .authorized(self.agent.post(format!("{}{path}", self.url)))
+            .send_empty();
+        read_json(response).map(|registration: Registration| registration.token)
+    }
+
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, GitHubError> {
-        self.agent
-            .get(format!("{}{path}", self.url))
+        read_json(
+            self.authorized(self.agent.get(format!("{}{path}", self.url)))
+                .call(),
+        )
+    }
+
+    fn authorized<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
+        request
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header(
                 "Authorization",
                 format!("Bearer {}", self.token.expose_secret()),
             )
-            .call()
-            .and_then(|mut response| response.body_mut().read_json())
-            .map_err(|error| match error {
-                ureq::Error::StatusCode(401) => GitHubError::Unauthorized,
-                ureq::Error::StatusCode(403 | 404) => GitHubError::NoAccess,
-                other => GitHubError::Unavailable(other.to_string()),
-            })
     }
+}
+
+fn read_json<T: DeserializeOwned>(
+    response: Result<Response<Body>, ureq::Error>,
+) -> Result<T, GitHubError> {
+    response
+        .and_then(|mut response| response.body_mut().read_json())
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(401) => GitHubError::Unauthorized,
+            ureq::Error::StatusCode(403 | 404) => GitHubError::NoAccess,
+            other => GitHubError::Unavailable(other.to_string()),
+        })
 }
 
 fn is_secure(url: &str) -> bool {

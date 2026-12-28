@@ -1,6 +1,6 @@
 # Agent guide
 
-`runnerpad` manages self-hosted GitHub Actions runners. `bin/runnerpad` is the supported Bash version for Macs. A Rust version is replacing it in stages and has `list`, `doctor` and `update` so far. Read `README.md` for the commands and layout.
+`runnerpad` manages self-hosted GitHub Actions runners. `bin/runnerpad` is the supported Bash version for Macs. A Rust version is replacing it in stages and has `list`, `doctor`, `update` and `add` so far. Read `README.md` for the commands and layout.
 
 ## Safety
 

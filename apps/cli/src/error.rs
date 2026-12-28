@@ -1,7 +1,8 @@
 use std::io;
 
 use miette::Diagnostic;
-use runner_adapters::{AppError, InvalidApiUrl, LockError, LoginError, StoreError};
+use runner::{GitHubError, RepoName};
+use runner_adapters::{AppError, InvalidApiUrl, LockError, LoginError, RegisterError, StoreError};
 
 pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or set GH_TOKEN";
 
@@ -34,6 +35,26 @@ pub enum CliError {
         help("wait for the other command to finish, then try again")
     )]
     Lock(#[from] LockError),
+    #[error(transparent)]
+    #[diagnostic(
+        code(runnerpad::github),
+        help("check your connection, your login and your access to the repo")
+    )]
+    GitHub(#[from] GitHubError),
+    #[error(transparent)]
+    #[diagnostic(
+        code(runnerpad::register),
+        help(
+            "fix the problem and run the same command again, or check your runners with: runnerpad doctor"
+        )
+    )]
+    Register(#[from] RegisterError),
+    #[error("{0} is public, so a stranger's pull request could run code on this machine")]
+    #[diagnostic(
+        code(runnerpad::public_repo),
+        help("make the repo private, or accept the risk with --allow-public")
+    )]
+    PublicRepo(RepoName),
     #[error("runnerpad does not support this system yet")]
     #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
     Unsupported,

@@ -39,12 +39,12 @@ pub fn run(
 }
 
 fn check_platform() -> Check {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Check::ok("Apple Silicon Mac")
+    if cfg!(target_os = "macos") {
+        Check::ok("supported Mac")
     } else {
         Check::fail(
-            "this is not an Apple Silicon Mac",
-            "use an Apple Silicon Mac; other systems are not supported yet",
+            "this system is not supported yet",
+            "use a Mac; Linux and Windows are planned",
         )
     }
 }

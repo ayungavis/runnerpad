@@ -37,6 +37,11 @@ impl RunnerHome {
     pub fn has_app(&self, release: &AppRelease) -> bool {
         is_app(&self.path().join("dist").join(&release.version))
     }
+    #[must_use]
+    pub fn has_current_app(&self) -> bool {
+        is_app(&self.path().join("dist/current"))
+    }
+
     pub fn install_app(&self, github: &GitHubApi, release: &AppRelease) -> Result<(), AppError> {
         let dist = self.path().join("dist");
         if !self.has_app(release) {
@@ -94,7 +99,7 @@ fn is_app(folder: &Path) -> bool {
     folder.join("config.sh").is_file()
 }
 
-fn remove_folder(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_folder(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),

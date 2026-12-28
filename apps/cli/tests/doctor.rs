@@ -3,7 +3,7 @@ mod support;
 use serde_json::Value;
 use support::{Machine, Outcome, outcome, runner_entry, runners_path};
 
-const SUPPORTED: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+const SUPPORTED: bool = cfg!(target_os = "macos");
 
 fn assert_healthy(outcome: &Outcome) {
     if SUPPORTED {
@@ -14,7 +14,7 @@ fn assert_healthy(outcome: &Outcome) {
         assert!(
             outcome
                 .stdout
-                .contains("FAIL  this is not an Apple Silicon Mac")
+                .contains("FAIL  this system is not supported yet")
         );
     }
 }
@@ -37,6 +37,7 @@ fn assert_problem(outcome: &Outcome, message: &str, fix: &str) {
 fn passes_without_runners() {
     let outcome = Machine::new().run(&["doctor"]);
     assert_healthy(&outcome);
+    assert_eq!(outcome.stdout.contains("ok    supported Mac"), SUPPORTED);
     assert!(outcome.stdout.contains("no runners yet"));
     assert!(outcome.stdout.contains(" GB of disk space free"));
 }
