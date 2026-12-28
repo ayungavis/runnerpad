@@ -1,6 +1,7 @@
 /*
 !/.github/
 !/.gitignore
+!/AGENTS.md
 !/LICENSE
 !/Makefile
 !/README.md

@@ -1,5 +1,7 @@
 # actions-runners
 
+[![check](https://github.com/ayungavis/actions-runners/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/ayungavis/actions-runners/actions/workflows/check.yml)
+
 Run GitHub Actions jobs on your own Mac, with one self-hosted runner per repo.
 
 GitHub's runner app serves one repo per copy on a personal account. `runner` is a single Bash script that downloads the app, verifies it, and registers, starts and removes a separate copy for each repo.
@@ -10,41 +12,63 @@ GitHub's runner app serves one repo per copy on a personal account. `runner` is 
 - [GitHub CLI](https://cli.github.com), logged in with `gh auth login`
 - Admin access to each repo you connect
 
-## Install
-
-```bash
-git clone https://github.com/ayungavis/actions-runners.git ~/actions-runners
-echo 'export PATH="$HOME/actions-runners/bin:$PATH"' >> ~/.zshrc
-exec zsh
-```
-
-Choose the location before adding runners: their services point to this folder, so moving it later breaks them.
-
 ## Quick start
 
-```bash
-runner add OWNER/REPO
-runner start OWNER/REPO
-runner list
-```
+1. Clone this repo somewhere permanent. Runner services point to this folder, so moving it later breaks them.
 
-Then use the runner in that repo's workflow. The last label is the repo name in lowercase, and `runner add` prints the exact line:
+   ```bash
+   git clone https://github.com/ayungavis/actions-runners.git ~/actions-runners
+   ```
+
+2. Add `runner` to your PATH:
+
+   ```bash
+   echo 'export PATH="$HOME/actions-runners/bin:$PATH"' >> ~/.zshrc
+   exec zsh
+   ```
+
+3. Set up a runner from inside your project:
+
+   ```bash
+   cd path/to/your-project
+   runner up
+   ```
+
+`runner up` registers the runner, starts it, waits until GitHub sees it online, and prints the line to use in your workflow:
 
 ```yaml
-runs-on: [self-hosted, macOS, repo-name]
+runs-on: [self-hosted, macOS, your-project]
 ```
+
+It is safe to run again. If something goes wrong, `runner doctor` names the problem and the command that fixes it.
+
+## Set up with an AI agent
+
+Open your project in your coding agent and paste:
+
+```text
+Set up a self-hosted GitHub Actions runner for this repo using
+https://github.com/ayungavis/actions-runners. Read its README first and
+follow the quick start, then run `runner up` and `runner doctor`.
+Show me the workflow change before editing. Never use --allow-public or
+`runner remove` without asking me.
+```
+
+For scripts, `runner list --json` prints machine-readable state. No `runner` command asks questions, and failures exit with a non-zero status.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `runner add OWNER/REPO` | Register a runner. Public repos are refused unless you pass `--allow-public` |
+| `runner up [OWNER/REPO]` | Add the runner if missing, start it and wait until it is online. Defaults to the current folder's repo |
+| `runner doctor` | Check this Mac and every runner, and print how to fix problems |
+| `runner list [--json]` | Show every runner, its state on GitHub and its service |
+| `runner add OWNER/REPO` | Only register a runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |
 | `runner start OWNER/REPO` | Install the login service if needed, then start it |
 | `runner stop OWNER/REPO` | Stop the service |
 | `runner run OWNER/REPO` | Run in this terminal instead of as a service (Ctrl-C to stop) |
 | `runner status OWNER/REPO` | Show the service's status |
 | `runner remove OWNER/REPO` | Unregister the runner and delete its folder, including its checkouts |
-| `runner list` | Show every runner and its state on GitHub |
 | `runner update` | Download the newest runner app for future `add`s; existing runners update themselves |
 
 ## Security
@@ -59,10 +83,11 @@ runs-on: [self-hosted, macOS, repo-name]
 
 | Problem | What to do |
 | --- | --- |
-| Jobs stay queued | Wake the Mac, then check `runner list` and the labels in `runs-on` |
+| Anything looks wrong | Run `runner doctor` and follow its fixes |
+| Jobs stay queued | Wake the Mac, then check the labels in `runs-on` |
 | `could not get a registration token` | Check that your `gh` account has admin access to the repo |
 | The repo was deleted, or you lost access | Run `runner remove OWNER/REPO --local` to clean up only this Mac |
-| `list` says `not registered on GitHub` | Run `runner remove OWNER/REPO`, then `add` and `start` it again |
+| `list` says `not_registered` | Run `runner remove OWNER/REPO --local`, which deletes its checkouts, then `runner up OWNER/REPO` |
 | A job fails for no clear reason | Read the logs in `repos/OWNER__REPO/_diag/` |
 
 ## How it works
@@ -74,6 +99,21 @@ repos/OWNER__REPO/   one registered runner: its app, credentials, logs and check
 ```
 
 `dist/` and `repos/` are created when needed. Downloads are checked against the SHA-256 digest GitHub publishes for each release.
+
+## Why I built this
+
+I wanted one Mac to run GitHub Actions jobs for several of my private repos. On a personal account, each repo needs its own registered runner, so every new project meant repeating the same download, registration and service setup.
+
+I wanted that to be one command, and I wanted problems to be easy to spot. One of my own runners had lost its GitHub registration without my noticing, which is the kind of failure `runner doctor` now reports.
+
+A few choices shaped it:
+
+- **One runner per repo.** Each has its own registration, workspace and logs, so one can be removed without touching the others.
+- **Safe by default.** Public repos are refused unless you explicitly accept the risk, and downloads are verified before use.
+- **Safe to retry.** Failed downloads and registrations clean up after themselves, and `runner up` can be run again.
+- **One Bash script.** The job is mostly calling `gh`, `launchctl` and GitHub's own scripts, so a larger stack would add setup without adding much value.
+
+I left out Linux support, a config file and interactive prompts to keep it small and easy to automate.
 
 ## Development
 

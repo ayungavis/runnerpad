@@ -14,6 +14,10 @@ Manage self-hosted GitHub Actions runners on this Mac, one per repo.
 
 Usage: runner <command> [OWNER/REPO] [options]
 
+  up [OWNER/REPO] [--allow-public]  add the runner if missing, start it and wait until it is online;
+                                    safe to repeat; defaults to the repo in the current folder
+  doctor                            check this Mac and every runner, and print how to fix problems
+  list [--json]                     show every runner, its state on GitHub and its service
   add OWNER/REPO [--allow-public]   register a runner; public repos are refused by default
   start OWNER/REPO                  install the login service if needed, then start it
   stop OWNER/REPO                   stop the service
@@ -21,7 +25,6 @@ Usage: runner <command> [OWNER/REPO] [options]
   status OWNER/REPO                 show the service's status
   remove OWNER/REPO [--local]       unregister and delete the runner's folder, including its
                                     checkouts; --local skips GitHub, for a repo you can't reach
-  list                              show every runner and its state on GitHub
   update                            download the newest runner app for future adds
   help                              show this help
 USAGE
@@ -32,24 +35,77 @@ die() {
   exit 1
 }
 
-require_repo() {
-  [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$ && "${1##*/}" != "." && "${1##*/}" != ".." ]] ||
-    die "give the repo as OWNER/REPO"
+is_repo() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$ && "${1##*/}" != "." && "${1##*/}" != ".." ]]
 }
 
-require_mac() {
-  [[ "$(uname -s)/$(uname -m)" == "Darwin/arm64" ]] || die "only Apple Silicon Macs are supported"
-}
+require_repo() { is_repo "${1:-}" || die "give the repo as OWNER/REPO"; }
+
+is_supported_mac() { [[ "$(uname -s)/$(uname -m)" == "Darwin/arm64" ]]; }
+has_gh() { command -v gh >/dev/null; }
+is_logged_in() { gh auth token >/dev/null 2>&1; }
+
+require_mac() { is_supported_mac || die "only Apple Silicon Macs are supported"; }
 
 require_gh() {
-  command -v gh >/dev/null || die "GitHub CLI not found; install it with: brew install gh"
-  gh auth token >/dev/null 2>&1 || die "GitHub CLI is not logged in; run: gh auth login"
+  has_gh || die "GitHub CLI not found; install it with: brew install gh"
+  is_logged_in || die "GitHub CLI is not logged in; run: gh auth login"
+}
+
+require_safe_visibility() {
+  local private
+  private="$(gh api "repos/$1" --jq .private)" || die "could not read $1 on GitHub"
+  [[ "$private" == "true" || "${2:-}" == "--allow-public" ]] ||
+    die "$1 is public, so a stranger's pull request could run code on this Mac. Use --allow-public to accept that risk"
 }
 
 dir_for() { echo "$REPOS/${1%%/*}__${1##*/}"; }
 label_for() { echo "${1##*/}" | tr '[:upper:]' '[:lower:]'; }
 new_name_for() { echo "$(scutil --get LocalHostName)-$(label_for "$1")"; }
-registered_name_in() { sed -n 's/.*"agentName": *"\([^"]*\)".*/\1/p' "$1/.runner"; }
+runs_on_for() { echo "runs-on: [self-hosted, macOS, $(label_for "$1")]"; }
+
+registered_name_for() {
+  local config
+  config="$(dir_for "$1")/.runner"
+  [[ ! -f "$config" ]] || sed -n 's/.*"agentName": *"\([^"]*\)".*/\1/p' "$config"
+}
+
+all_repos() {
+  local dir repo
+  shopt -s nullglob
+  for dir in "$REPOS"/*__*/; do
+    repo="$(basename "$dir")"
+    repo="${repo/__//}"
+    if is_repo "$repo"; then echo "$repo"; fi
+  done
+}
+
+github_state_for() {
+  local name state
+  name="$(registered_name_for "$1")"
+  if [[ -z "$name" ]]; then
+    state=$'not_configured\tnull\t[]'
+  elif ! state="$(gh api --paginate "repos/$1/actions/runners" \
+    --jq ".runners[] | select(.name == \"$name\") | \"\(.status)\t\(.busy)\t\([.labels[].name] | tojson)\"")"; then
+    state=$'unknown\tnull\t[]'
+  fi
+  [[ -n "$state" ]] || state=$'not_registered\tnull\t[]'
+  echo "$state"
+}
+
+service_state_for() {
+  local dir details
+  dir="$(dir_for "$1")"
+  if [[ ! -f "$dir/.service" ]]; then
+    echo not_installed
+  elif ! details="$(launchctl list "$(basename "$(<"$dir/.service")" .plist)" 2>/dev/null)"; then
+    echo stopped
+  elif [[ "$details" == *'"PID"'* ]]; then
+    echo running
+  else
+    echo exited
+  fi
+}
 
 existing_dir_for() {
   local dir
@@ -85,18 +141,9 @@ cmd_update() {
   echo "Runner app $version is ready. New runners use it; existing ones update themselves."
 }
 
-cmd_add() {
-  require_repo "${1:-}"
-  [[ $# -eq 1 || "$2" == "--allow-public" ]] || die "unknown option for add: $2"
-  require_mac
-  require_gh
-  local repo="$1" dir private token
+register_runner() {
+  local repo="$1" dir token
   dir="$(dir_for "$repo")"
-  [[ ! -e "$dir" ]] || die "$repo already has a runner in $dir"
-  private="$(gh api "repos/$repo" --jq .private)" || die "could not read $repo on GitHub"
-  if [[ "$private" != "true" && "${2:-}" != "--allow-public" ]]; then
-    die "$repo is public, so a stranger's pull request could run code on this Mac. Use --allow-public to accept that risk"
-  fi
   [[ -x "$DIST/current/config.sh" ]] || cmd_update
   token="$(gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token)" ||
     die "could not get a registration token; you need admin access to $repo"
@@ -108,9 +155,71 @@ cmd_add() {
     --name "$(new_name_for "$repo")" --labels "$(label_for "$repo")" --work _work --replace) ||
     die "could not register the runner for $repo"
   INCOMPLETE_DIR=""
+}
+
+cmd_add() {
+  require_repo "${1:-}"
+  [[ $# -eq 1 || "$2" == "--allow-public" ]] || die "unknown option for add: $2"
+  require_mac
+  require_gh
+  local repo="$1" dir
+  dir="$(dir_for "$repo")"
+  [[ ! -e "$dir" ]] || die "$repo already has a runner in $dir"
+  require_safe_visibility "$repo" "${2:-}"
+  register_runner "$repo"
   echo
-  echo "Registered. In $repo's workflow use:  runs-on: [self-hosted, macOS, $(label_for "$repo")]"
+  echo "Registered. In $repo's workflow use:  $(runs_on_for "$repo")"
   echo "Then start it:  runner start $repo"
+}
+
+wait_until_online() {
+  local attempt status
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    IFS=$'\t' read -r status _ <<<"$(github_state_for "$1")"
+    [[ "$status" != "online" ]] || return 0
+    sleep 2
+  done
+  die "$1 did not come online within a minute; run: runner doctor"
+}
+
+cmd_up() {
+  local repo="" allow_public="" argument status
+  for argument in "$@"; do
+    case "$argument" in
+      --allow-public) allow_public="$argument" ;;
+      -*) die "unknown option for up: $argument" ;;
+      *)
+        [[ -z "$repo" ]] || die "too many arguments"
+        require_repo "$argument"
+        repo="$argument"
+        ;;
+    esac
+  done
+  require_mac
+  require_gh
+  if [[ -z "$repo" ]]; then
+    repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" ||
+      die "no GitHub repo found in this folder; use: runner up OWNER/REPO"
+    require_repo "$repo"
+  fi
+  echo "Setting up the runner for $repo"
+  require_safe_visibility "$repo" "$allow_public"
+  if [[ -d "$(dir_for "$repo")" ]]; then
+    IFS=$'\t' read -r status _ <<<"$(github_state_for "$repo")"
+    case "$status" in
+      not_registered | not_configured)
+        die "$repo has a runner folder that GitHub no longer knows. Run: runner remove $repo --local (this deletes its checkouts), then: runner up $repo"
+        ;;
+      unknown) die "could not read the runners of $repo; you need admin access" ;;
+    esac
+  else
+    register_runner "$repo"
+  fi
+  (cmd_start "$repo")
+  echo "Waiting for GitHub to see it online"
+  wait_until_online "$repo"
+  echo
+  echo "Online. In $repo's workflow use:  $(runs_on_for "$repo")"
 }
 
 cmd_remove() {
@@ -138,7 +247,14 @@ cmd_start() {
   local dir
   dir="$(existing_dir_for "$1")"
   cd "$dir"
-  [[ -f .service ]] || ./svc.sh install
+  case "$(service_state_for "$1")" in
+    running)
+      echo "The runner for $1 is already running"
+      return
+      ;;
+    exited) ./svc.sh stop ;;
+    not_installed) ./svc.sh install ;;
+  esac
   ./svc.sh start
 }
 
@@ -152,34 +268,97 @@ in_runner_dir() {
 }
 
 cmd_list() {
+  [[ $# -eq 0 || "$1" == "--json" ]] || die "unknown option for list: $1"
   require_gh
-  local dir repo name state
-  shopt -s nullglob
-  for dir in "$REPOS"/*__*; do
-    repo="$(basename "$dir")"
-    repo="${repo/__//}"
-    name="$(registered_name_in "$dir")" || name=""
-    if [[ -z "$name" ]]; then
-      state="not configured"
-    elif ! state="$(gh api --paginate "repos/$repo/actions/runners" \
-      --jq ".runners[] | select(.name == \"$name\") | \"\(.status)  [\([.labels[].name] | join(\",\"))]\"")"; then
-      state="unknown (GitHub request failed)"
+  local repo status busy labels service separator=""
+  [[ $# -eq 0 ]] || printf '['
+  for repo in $(all_repos); do
+    IFS=$'\t' read -r status busy labels <<<"$(github_state_for "$repo")"
+    service="$(service_state_for "$repo")"
+    if [[ $# -eq 0 ]]; then
+      printf '%-40s %-15s service: %-14s %s\n' "$repo" "$status" "$service" "${labels//\"/}"
+    else
+      printf '%s{"repo":"%s","name":"%s","status":"%s","busy":%s,"service":"%s","labels":%s}' \
+        "$separator" "$repo" "$(registered_name_for "$repo")" "$status" "$busy" "$service" "$labels"
+      separator=","
     fi
-    printf '%-40s %s\n' "$repo" "${state:-not registered on GitHub}"
   done
+  [[ $# -eq 0 ]] || echo ']'
+}
+
+report_problem() {
+  echo "FAIL  $1"
+  echo "      fix: $2"
+}
+
+check_runner() {
+  local repo="$1" status service private
+  IFS=$'\t' read -r status _ <<<"$(github_state_for "$repo")"
+  service="$(service_state_for "$repo")"
+  private="$(gh api "repos/$repo" --jq .private 2>/dev/null)" || private=""
+  if [[ "$private" == "false" ]]; then
+    echo "warn  $repo is public, so a stranger's pull request could run code on this Mac"
+  fi
+  case "$status/$service" in
+    online/*) echo "ok    $repo is online" ;;
+    not_registered/* | not_configured/*)
+      report_problem "$repo is not registered on GitHub" \
+        "runner remove $repo --local (this deletes its checkouts), then: runner up $repo"
+      return 1
+      ;;
+    unknown/*)
+      report_problem "$repo could not be read on GitHub" \
+        "check your connection and admin access; if the repo is gone: runner remove $repo --local"
+      return 1
+      ;;
+    */running)
+      report_problem "$repo is running but GitHub sees it $status" \
+        "check your connection, then the newest log in $(dir_for "$repo")/_diag"
+      return 1
+      ;;
+    *)
+      report_problem "$repo is $status and its service is $service" "runner start $repo"
+      return 1
+      ;;
+  esac
+}
+
+cmd_doctor() {
+  local repo repos problems=0
+  if is_supported_mac; then
+    echo "ok    Apple Silicon Mac"
+  else
+    report_problem "this is not an Apple Silicon Mac" "use a supported Mac"
+    problems=1
+  fi
+  if ! has_gh; then
+    report_problem "GitHub CLI not found" "brew install gh, then: gh auth login"
+    exit 1
+  fi
+  if ! is_logged_in; then
+    report_problem "GitHub CLI is not logged in" "gh auth login"
+    exit 1
+  fi
+  echo "ok    GitHub CLI is logged in"
+  repos="$(all_repos)"
+  [[ -n "$repos" ]] || echo "ok    no runners yet; add one with: runner up OWNER/REPO"
+  for repo in $repos; do
+    check_runner "$repo" || problems=$((problems + 1))
+  done
+  [[ $problems -eq 0 ]] || die "problems found: $problems"
 }
 
 command="${1:-}"
 [[ $# -eq 0 ]] || shift
 
 case "$command" in
-  add | remove) [[ $# -le 2 ]] || die "too many arguments" ;;
-  start | stop | run | status) [[ $# -le 1 ]] || die "too many arguments" ;;
-  list | update) [[ $# -eq 0 ]] || die "$command takes no arguments" ;;
+  add | remove | up) [[ $# -le 2 ]] || die "too many arguments" ;;
+  start | stop | run | status | list) [[ $# -le 1 ]] || die "too many arguments" ;;
+  doctor | update) [[ $# -eq 0 ]] || die "$command takes no arguments" ;;
 esac
 
 case "$command" in
-  add | remove | start | list | update) "cmd_$command" "$@" ;;
+  up | doctor | add | remove | start | list | update) "cmd_$command" "$@" ;;
   stop | status) in_runner_dir "${1:-}" ./svc.sh "$command" ;;
   run) in_runner_dir "${1:-}" ./run.sh ;;
   help | -h | --help) usage ;;
