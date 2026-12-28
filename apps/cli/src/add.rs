@@ -14,20 +14,43 @@ pub fn run(
 ) -> Result<(), CliError> {
     let _lock = home.lock()?;
     home.check_unused(repo)?;
-    if !github.is_private(repo)? && !allow_public {
-        return Err(CliError::PublicRepo(repo.clone()));
+    check_visibility(github, repo, allow_public)?;
+    register(home, github, platform, repo)?;
+    let mut stdout = io::stdout().lock();
+    writeln!(
+        stdout,
+        "Registered. In {repo}'s workflow use:  runs-on: [{}]",
+        runs_on(repo).join(", ")
+    )?;
+    writeln!(stdout, "Then start it:  runnerpad start {repo}")?;
+    Ok(())
+}
+
+pub fn check_visibility(
+    github: &impl GitHub,
+    repo: &RepoName,
+    allow_public: bool,
+) -> Result<(), CliError> {
+    if github.is_private(repo)? || allow_public {
+        Ok(())
+    } else {
+        Err(CliError::PublicRepo(repo.clone()))
     }
+}
+
+pub fn register(
+    home: &RunnerHome,
+    github: &GitHubApi,
+    platform: Platform,
+    repo: &RepoName,
+) -> Result<(), CliError> {
     if !home.has_current_app() {
         update::install(home, github, platform)?;
     }
     let token = github.registration_token(repo)?;
-    home.register(repo, &token)?;
-    let mut stdout = io::stdout().lock();
-    writeln!(
-        stdout,
-        "Registered. In {repo}'s workflow use:  runs-on: [self-hosted, macOS, {}]",
-        repo.label()
-    )?;
-    writeln!(stdout, "Then start it:  runnerpad start {repo}")?;
-    Ok(())
+    Ok(home.register(repo, &token)?)
+}
+
+pub fn runs_on(repo: &RepoName) -> [String; 3] {
+    ["self-hosted".to_owned(), "macOS".to_owned(), repo.label()]
 }

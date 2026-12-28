@@ -5,6 +5,8 @@
 )]
 
 #[cfg(target_os = "macos")]
+pub mod launchd;
+#[cfg(target_os = "macos")]
 pub mod release;
 
 use std::{
@@ -20,7 +22,7 @@ use std::{
 
 use tempfile::TempDir;
 
-type Responses = Arc<Mutex<HashMap<String, Response>>>;
+type Responses = Arc<Mutex<HashMap<String, Vec<Response>>>>;
 
 #[derive(Clone)]
 struct Response {
@@ -33,6 +35,7 @@ pub struct Machine {
     root: TempDir,
     api_url: String,
     responses: Responses,
+    requested: Arc<Mutex<Vec<String>>>,
 }
 
 pub struct Outcome {
@@ -49,16 +52,24 @@ impl Machine {
         let api_url = format!("http://{}", listener.local_addr().unwrap());
         let responses = Responses::default();
         let served = Arc::clone(&responses);
+        let requested = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&requested);
         thread::spawn(move || {
             for stream in listener.incoming() {
-                respond(&stream.unwrap(), &served);
+                respond(&stream.unwrap(), &served, &log);
             }
         });
         Self {
             root,
             api_url,
             responses,
+            requested,
         }
+    }
+
+    pub fn requests(&self, path: &str) -> usize {
+        let requested = self.requested.lock().unwrap();
+        requested.iter().filter(|seen| *seen == path).count()
     }
 
     pub fn home(&self) -> PathBuf {
@@ -101,10 +112,19 @@ impl Machine {
     }
 
     pub fn github(&self, path: &str, status: u16, body: &str) {
+        self.responses.lock().unwrap().insert(
+            path.to_owned(),
+            vec![Response::new(status, body.as_bytes())],
+        );
+    }
+
+    pub fn github_then(&self, path: &str, status: u16, body: &str) {
         self.responses
             .lock()
             .unwrap()
-            .insert(path.to_owned(), Response::new(status, body.as_bytes()));
+            .get_mut(path)
+            .unwrap()
+            .push(Response::new(status, body.as_bytes()));
     }
 
     pub fn download(&self, path: &str, body: &[u8], missing_bytes: usize) -> String {
@@ -115,7 +135,7 @@ impl Machine {
         self.responses
             .lock()
             .unwrap()
-            .insert(path.to_owned(), response);
+            .insert(path.to_owned(), vec![response]);
         format!("{}{path}", self.api_url)
     }
 
@@ -191,7 +211,7 @@ impl Response {
     }
 }
 
-fn respond(mut stream: &TcpStream, responses: &Responses) {
+fn respond(mut stream: &TcpStream, responses: &Responses, requested: &Mutex<Vec<String>>) {
     let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
     let Some(request) = lines.next() else { return };
     let logins: Vec<_> = lines
@@ -204,13 +224,20 @@ fn respond(mut stream: &TcpStream, responses: &Responses) {
     } else {
         path.to_owned()
     };
+    requested.lock().unwrap().push(path.clone());
     let is_allowed = if path.starts_with("/download/") {
         logins.is_empty()
     } else {
         logins.len() == 1 && logins[0].eq_ignore_ascii_case("authorization: Bearer good-token")
     };
     let response = if is_allowed {
-        responses.lock().unwrap().get(&path).cloned()
+        responses.lock().unwrap().get_mut(&path).map(|queued| {
+            if queued.len() > 1 {
+                queued.remove(0)
+            } else {
+                queued[0].clone()
+            }
+        })
     } else {
         Some(Response::new(401, b"{}"))
     }

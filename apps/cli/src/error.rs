@@ -75,6 +75,24 @@ pub enum CliError {
         help("read the newest log in {}, then check with: runnerpad doctor", logs.display())
     )]
     NotRunning { repo: RepoName, logs: PathBuf },
+    #[error("no GitHub repo found in this folder")]
+    #[diagnostic(
+        code(runnerpad::no_repo),
+        help("run this inside a clone of a GitHub repo, or use: runnerpad up OWNER/REPO")
+    )]
+    NoRepo,
+    #[error("the runner for {0} is no longer registered on GitHub")]
+    #[diagnostic(
+        code(runnerpad::lost_registration),
+        help("runnerpad remove {0} --local (this deletes its checkouts), then: runnerpad up {0}")
+    )]
+    LostRegistration(RepoName),
+    #[error("the runner for {repo} did not come online in time")]
+    #[diagnostic(
+        code(runnerpad::not_online),
+        help("check with: runnerpad doctor, or read the newest log in {}", logs.display())
+    )]
+    NotOnline { repo: RepoName, logs: PathBuf },
     #[error("runnerpad does not support this system yet")]
     #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
     Unsupported,

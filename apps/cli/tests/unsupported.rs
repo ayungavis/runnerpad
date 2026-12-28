@@ -10,6 +10,7 @@ fn commands_stop_before_changing_anything() {
     for arguments in [
         &["update"][..],
         &["add", "me/App"],
+        &["up", "me/App"],
         &["start", "me/App"],
         &["stop", "me/App"],
         &["status", "me/App"],

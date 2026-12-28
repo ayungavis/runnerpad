@@ -16,27 +16,34 @@ const STOP_SECONDS: u64 = 5;
 
 pub fn start(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
     let _lock = home.lock()?;
+    ensure_running(home, repo)?;
+    writeln!(io::stdout().lock(), "The runner for {repo} is running")?;
+    Ok(())
+}
+
+pub fn ensure_running(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
     let runner = find(home, repo)?;
     let state = service_state(&runner, &SystemServices);
+    if state == ServiceState::Running {
+        return Ok(());
+    }
     if state == ServiceState::NotInstalled {
         SystemServices.install(&runner)?;
     }
     if state == ServiceState::Exited {
         SystemServices.stop(&runner)?;
     }
-    if state != ServiceState::Running {
-        SystemServices.start(&runner)?;
-        let runner = find(home, repo)?;
-        let is_running = || service_state(&runner, &SystemServices) == ServiceState::Running;
-        if !wait_until(START_SECONDS, is_running) {
-            return Err(CliError::NotRunning {
-                repo: repo.clone(),
-                logs: runner.folder.join("_diag"),
-            });
-        }
+    SystemServices.start(&runner)?;
+    let runner = find(home, repo)?;
+    let is_running = || service_state(&runner, &SystemServices) == ServiceState::Running;
+    if wait_until(START_SECONDS, is_running) {
+        Ok(())
+    } else {
+        Err(CliError::NotRunning {
+            repo: repo.clone(),
+            logs: runner.folder.join("_diag"),
+        })
     }
-    writeln!(io::stdout().lock(), "The runner for {repo} is running")?;
-    Ok(())
 }
 
 pub fn stop(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
@@ -98,7 +105,7 @@ fn wait_until(seconds: u64, is_done: impl Fn() -> bool) -> bool {
     true
 }
 
-fn find(home: &RunnerHome, repo: &RepoName) -> Result<InstalledRunner, CliError> {
+pub fn find(home: &RunnerHome, repo: &RepoName) -> Result<InstalledRunner, CliError> {
     home.find(repo)?
         .ok_or_else(|| CliError::NoRunner(repo.clone()))
 }

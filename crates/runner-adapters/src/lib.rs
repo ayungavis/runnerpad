@@ -1,4 +1,5 @@
 mod app;
+mod checkout;
 mod disk;
 mod github;
 mod home;
@@ -8,6 +9,7 @@ mod registration;
 mod service;
 
 pub use app::AppError;
+pub use checkout::current_repo;
 pub use disk::{available_space, folder_size};
 pub use github::{AppRelease, GitHubApi, InvalidApiUrl};
 pub use home::{RunnerHome, StoreError};

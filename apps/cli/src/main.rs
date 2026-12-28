@@ -3,6 +3,7 @@ mod doctor;
 mod error;
 mod list;
 mod service;
+mod up;
 mod update;
 
 use std::{
@@ -10,12 +11,14 @@ use std::{
     io::{self, Write},
     path::{self, PathBuf},
     process::ExitCode,
+    time::Duration,
 };
 
 use clap::{Args, Parser, Subcommand};
 use error::CliError;
+use miette::MietteHandlerOpts;
 use runner::{Platform, RepoName};
-use runner_adapters::{GitHubApi, RunnerHome};
+use runner_adapters::{GitHubApi, RunnerHome, current_repo};
 
 #[derive(Debug, Parser)]
 #[command(name = "runnerpad", version, about)]
@@ -54,6 +57,25 @@ enum Command {
     Status(Target),
     #[command(about = "Stop the service")]
     Stop(Target),
+    #[command(about = "Add the runner if missing, start it and wait until it is online")]
+    Up {
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        repo: Option<RepoName>,
+        #[arg(
+            long,
+            help = "Accept that strangers' pull requests could run code on this machine"
+        )]
+        allow_public: bool,
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 60,
+            help = "How long to wait for the runner to come online"
+        )]
+        timeout: u64,
+        #[arg(long, help = "Print JSON for scripts and agents")]
+        json: bool,
+    },
     #[command(about = "Download the newest runner app for future runners")]
     Update,
 }
@@ -78,7 +100,12 @@ fn report(error: CliError) -> io::Result<()> {
     let mut stderr = io::stderr().lock();
     match error {
         CliError::ProblemsFound(_) => writeln!(stderr, "runnerpad: {error}"),
-        error => writeln!(stderr, "{:?}", miette::Report::new(error)),
+        error => {
+            let _ = miette::set_hook(Box::new(|_| {
+                Box::new(MietteHandlerOpts::new().wrap_lines(false).build())
+            }));
+            writeln!(stderr, "{:?}", miette::Report::new(error))
+        }
     }
 }
 
@@ -105,6 +132,25 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Stop(target) => {
             platform()?;
             service::stop(&runner_home()?, &target.repo)?;
+        }
+        Command::Up {
+            repo,
+            allow_public,
+            timeout,
+            json,
+        } => {
+            let platform = platform()?;
+            let timeout = Duration::from_secs(*timeout);
+            let repo = repo.clone().or_else(current_repo).ok_or(CliError::NoRepo)?;
+            up::run(
+                &runner_home()?,
+                &github()?,
+                platform,
+                &repo,
+                *allow_public,
+                timeout,
+                *json,
+            )?;
         }
         Command::Update => {
             let platform = platform()?;

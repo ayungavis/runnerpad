@@ -5,55 +5,31 @@ mod support;
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     process::Command,
     thread,
     time::{Duration, Instant},
 };
 
-use support::{Machine, Outcome, outcome};
-
-const SERVICE_SCRIPT: &str = r#"
-echo "$1" >> calls
-case "$1" in
-  install) echo "/agents/actions.runner.me-App.mac-app.plist" > .service ;;
-  start) : > loaded; : > running ;;
-  stop) /bin/rm -f loaded running ;;
-esac
-echo "service script: $1""#;
+use support::{
+    Machine, Outcome,
+    launchd::{SERVICE_SCRIPT, calls, executable, fake_launchctl},
+    outcome,
+};
 
 fn write_script(machine: &Machine, name: &str, script: &str) {
-    let path = machine.folder("me__App").join(name);
-    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&machine.folder("me__App").join(name), script);
 }
 
 fn machine_with_runner() -> Machine {
     let machine = Machine::new();
-    let folder = machine.install("me__App", "mac-app");
+    machine.install("me__App", "mac-app");
     write_script(&machine, "svc.sh", SERVICE_SCRIPT);
-    let folder = folder.display();
-    machine.tool(
-        "launchctl",
-        &format!(
-            "[ \"$*\" = 'list actions.runner.me-App.mac-app' ] || exit 9\n\
-             [ -e '{folder}/loaded' ] || exit 113\n\
-             [ ! -e '{folder}/running' ] || echo '\"PID\" = 42;'"
-        ),
-    );
+    fake_launchctl(&machine);
     machine
 }
 
 fn without_login(machine: &Machine, arguments: &[&str]) -> Outcome {
     outcome(machine.command(arguments).env_remove("GH_TOKEN"))
-}
-
-fn calls(machine: &Machine) -> Vec<String> {
-    fs::read_to_string(machine.folder("me__App").join("calls"))
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect()
 }
 
 #[test]

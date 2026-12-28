@@ -16,6 +16,22 @@ impl RepoName {
         Self::new(owner, name)
     }
 
+    pub fn from_remote(url: &str) -> Result<Self, InvalidRepoName> {
+        let address = url.split_once("://").map_or(url, |(_, address)| address);
+        let (host, path) = address.split_once([':', '/']).ok_or(InvalidRepoName)?;
+        let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+        if !host.eq_ignore_ascii_case("github.com") {
+            return Err(InvalidRepoName);
+        }
+        let path = path.trim_end_matches('/');
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        let path = path
+            .split_once('/')
+            .filter(|(port, rest)| port.parse::<u16>().is_ok() && rest.contains('/'))
+            .map_or(path, |(_, path)| path);
+        Self::parse(path)
+    }
+
     pub fn from_folder(folder: &str) -> Result<Self, InvalidRepoName> {
         let (owner, name) = folder.split_once("__").ok_or(InvalidRepoName)?;
         Self::new(owner, name)
@@ -88,6 +104,44 @@ mod tests {
             "me/_x"
         );
         assert_eq!(RepoName::from_folder("notes"), Err(InvalidRepoName));
+    }
+
+    #[test]
+    fn reads_the_repo_from_a_github_remote() {
+        for url in [
+            "https://github.com/me/App.git",
+            "https://github.com/me/App",
+            "https://github.com/me/App/",
+            "https://someone@github.com/me/App.git",
+            "https://GitHub.com/me/App",
+            "git@github.com:me/App.git",
+            "ssh://git@github.com/me/App.git",
+            "ssh://git@github.com:22/me/App.git",
+        ] {
+            let repo = RepoName::from_remote(url).map(|repo| repo.to_string());
+            assert_eq!(repo.as_deref(), Ok("me/App"), "{url}");
+        }
+    }
+
+    #[test]
+    fn does_not_mistake_a_numeric_owner_for_a_port() {
+        let repo = RepoName::from_remote("https://github.com/123/App").unwrap();
+        assert_eq!(repo.to_string(), "123/App");
+    }
+
+    #[test]
+    fn ignores_remotes_outside_github() {
+        for url in [
+            "https://gitlab.com/me/App.git",
+            "https://github.com.evil.com/me/App",
+            "https://evil.com/github.com/me/App",
+            "git@evil.com:github.com/App",
+            "/Users/me/App",
+            "https://github.com/me",
+            "",
+        ] {
+            assert_eq!(RepoName::from_remote(url), Err(InvalidRepoName), "{url}");
+        }
     }
 
     #[test]
