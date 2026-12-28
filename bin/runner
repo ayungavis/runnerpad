@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Self-hosted GitHub Actions runners on this Mac, one per repo.
+# Usage: runner add|remove|start|stop|run|status OWNER/REPO, runner list, runner update
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DIST="$ROOT/dist"
+REPOS="$ROOT/repos"
+
+die() { echo "runner: $*" >&2; exit 1; }
+need_repo() { [[ "${1:-}" == */* ]] || die "give the repo as OWNER/REPO"; }
+dir_for() { echo "$REPOS/${1%%/*}__${1##*/}"; }
+label_for() { echo "${1##*/}" | tr '[:upper:]' '[:lower:]'; }
+name_for() { echo "$(scutil --get LocalHostName)-$(label_for "$1")"; }
+
+cmd_update() {
+  local version sha file
+  version="$(gh api repos/actions/runner/releases/latest --jq .tag_name)"
+  version="${version#v}"
+  file="actions-runner-osx-arm64-$version.tar.gz"
+  [[ -d "$DIST/$version" ]] && { ln -sfn "$version" "$DIST/current"; echo "runner app $version already here"; return; }
+  sha="$(gh api repos/actions/runner/releases/latest --jq .body | grep -A1 "$file" | grep -oE '[a-f0-9]{64}' | head -1)"
+  [[ -n "$sha" ]] || die "no published checksum for $file"
+  mkdir -p "$DIST/$version"
+  gh release download "v$version" -R actions/runner -p "$file" -O "$DIST/$version/$file" --clobber
+  [[ "$(shasum -a 256 "$DIST/$version/$file" | cut -d' ' -f1)" == "$sha" ]] || { rm -rf "${DIST:?}/$version"; die "checksum mismatch for $file"; }
+  tar xzf "$DIST/$version/$file" -C "$DIST/$version" && rm "$DIST/$version/$file"
+  ln -sfn "$version" "$DIST/current"
+  echo "runner app $version ready (new runners use it; existing ones update themselves)"
+}
+
+cmd_add() {
+  need_repo "$1"
+  local dir token
+  dir="$(dir_for "$1")"
+  [[ -e "$dir" ]] && die "$1 already has a runner in $dir"
+  [[ -d "$DIST/current" ]] || cmd_update
+  mkdir -p "$dir"
+  cp -cR "$DIST/current/." "$dir/"
+  token="$(gh api -X POST "repos/$1/actions/runners/registration-token" --jq .token)"
+  (cd "$dir" && ./config.sh --unattended --url "https://github.com/$1" --token "$token" \
+    --name "$(name_for "$1")" --labels "$(label_for "$1")" --work _work --replace)
+  echo
+  echo "Registered. In $1's workflow use:  runs-on: [self-hosted, macOS, $(label_for "$1")]"
+  echo "Then start it:  runner start $1"
+}
+
+cmd_remove() {
+  need_repo "$1"
+  local dir token
+  dir="$(dir_for "$1")"
+  [[ -d "$dir" ]] || die "no runner for $1"
+  (cd "$dir" && { [[ ! -f .service ]] || ./svc.sh uninstall; })
+  token="$(gh api -X POST "repos/$1/actions/runners/remove-token" --jq .token)"
+  (cd "$dir" && ./config.sh remove --token "$token")
+  rm -rf "$dir"
+  echo "Removed the runner for $1"
+}
+
+cmd_start() { need_repo "$1"; local dir; dir="$(dir_for "$1")"; [[ -d "$dir" ]] || die "no runner for $1"; (cd "$dir" && { [[ -f .service ]] || ./svc.sh install; ./svc.sh start; }); }
+cmd_stop() { need_repo "$1"; local dir; dir="$(dir_for "$1")"; (cd "$dir" && ./svc.sh stop); }
+cmd_run() { need_repo "$1"; local dir; dir="$(dir_for "$1")"; (cd "$dir" && ./run.sh); }
+cmd_status() { need_repo "$1"; local dir; dir="$(dir_for "$1")"; (cd "$dir" && ./svc.sh status); }
+
+cmd_list() {
+  local dir repo
+  shopt -s nullglob
+  for dir in "$REPOS"/*__*; do
+    repo="$(basename "$dir")"
+    repo="${repo/__//}"
+    printf '%-40s ' "$repo"
+    gh api "repos/$repo/actions/runners" --jq ".runners[] | select(.name == \"$(name_for "$repo")\") | \"\(.status)  [\([.labels[].name] | join(\",\"))]\"" 2>/dev/null || echo "unknown"
+  done
+}
+
+case "${1:-}" in
+  add | remove | start | stop | run | status) "cmd_$1" "${2:-}" ;;
+  list | update) "cmd_$1" ;;
+  *) sed -n '2,3p' "$0" | sed 's/^# //'; exit 1 ;;
+esac
