@@ -1,0 +1,82 @@
+use std::io::{self, Write};
+
+use runner::{GitHub, GitHubStatus, RunnerReport, ServiceState, inspect};
+use runner_adapters::{RunnerHome, SystemServices, folder_size};
+use serde::Serialize;
+
+use crate::error::CliError;
+
+#[derive(Serialize)]
+struct Row {
+    repo: String,
+    name: String,
+    status: GitHubStatus,
+    busy: Option<bool>,
+    service: ServiceState,
+    labels: Vec<String>,
+    size_bytes: Option<u64>,
+}
+
+pub fn run(home: &RunnerHome, github: &impl GitHub, json: bool) -> Result<(), CliError> {
+    let mut rows = Vec::new();
+    for runner in home.installed()? {
+        rows.push(row(inspect(runner, github, &SystemServices))?);
+    }
+    let mut stdout = io::stdout().lock();
+    if json {
+        serde_json::to_writer(&mut stdout, &rows).map_err(io::Error::from)?;
+        writeln!(stdout)?;
+    } else {
+        for row in rows {
+            writeln!(stdout, "{}", text(&row))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn human_size(bytes: u64) -> String {
+    let tenths_of_gb = bytes / 100_000_000;
+    if tenths_of_gb < 10 {
+        format!("{} MB", bytes / 1_000_000)
+    } else {
+        format!("{}.{} GB", tenths_of_gb / 10, tenths_of_gb % 10)
+    }
+}
+
+fn row(report: RunnerReport) -> io::Result<Row> {
+    let repo = report.runner.repo.to_string();
+    let mut stderr = io::stderr().lock();
+    if let Some(error) = &report.error {
+        writeln!(stderr, "warning: {repo}: {error}")?;
+    }
+    let size_bytes = match folder_size(&report.runner.folder) {
+        Ok(size) => Some(size),
+        Err(error) => {
+            writeln!(
+                stderr,
+                "warning: {repo}: could not measure its folder: {error}"
+            )?;
+            None
+        }
+    };
+    Ok(Row {
+        repo,
+        name: report.runner.agent_name.unwrap_or_default(),
+        status: report.status,
+        busy: report.busy,
+        service: report.service,
+        labels: report.labels,
+        size_bytes,
+    })
+}
+
+fn text(row: &Row) -> String {
+    format!(
+        "{:<40} {:<15} service: {:<14} {:>8}  [{}]",
+        row.repo,
+        row.status.as_str(),
+        row.service.as_str(),
+        row.size_bytes.map_or_else(|| "?".to_owned(), human_size),
+        row.labels.join(",")
+    )
+}

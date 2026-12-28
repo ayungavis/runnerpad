@@ -1,0 +1,124 @@
+use serde::Serialize;
+
+use crate::{GitHubError, GitHubStatus, RunnerReport, ServiceState};
+
+const LOW_SPACE_BYTES: u64 = 10_000_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Ok,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Check {
+    pub level: Level,
+    pub message: String,
+    pub fix: Option<String>,
+}
+
+impl Check {
+    #[must_use]
+    pub fn ok(message: impl Into<String>) -> Self {
+        Self {
+            level: Level::Ok,
+            message: message.into(),
+            fix: None,
+        }
+    }
+
+    #[must_use]
+    pub fn warn(message: impl Into<String>, fix: impl Into<String>) -> Self {
+        Self {
+            level: Level::Warn,
+            message: message.into(),
+            fix: Some(fix.into()),
+        }
+    }
+
+    #[must_use]
+    pub fn fail(message: impl Into<String>, fix: impl Into<String>) -> Self {
+        Self {
+            level: Level::Fail,
+            message: message.into(),
+            fix: Some(fix.into()),
+        }
+    }
+}
+
+#[must_use]
+pub fn check_space(available_bytes: u64) -> Check {
+    let space = format!("{} GB of disk space free", available_bytes / 1_000_000_000);
+    if available_bytes >= LOW_SPACE_BYTES {
+        Check::ok(space)
+    } else {
+        Check::warn(
+            format!("only {space}"),
+            "free up space; see each runner's size with: runner list",
+        )
+    }
+}
+
+#[must_use]
+pub fn check_visibility(report: &RunnerReport, is_private: bool) -> Option<Check> {
+    let repo = &report.runner.repo;
+    (!is_private).then(|| {
+        Check::warn(
+            format!(
+                "{repo} is public, so a stranger's pull request could run code on this machine"
+            ),
+            format!("make {repo} private, or remove its runner"),
+        )
+    })
+}
+
+#[must_use]
+pub fn check_runner(report: &RunnerReport) -> Check {
+    let repo = &report.runner.repo;
+    match (report.status, report.service, &report.error) {
+        (GitHubStatus::Online, ..) => Check::ok(format!("{repo} is online")),
+        (_, _, Some(GitHubError::Unauthorized)) => Check::fail(
+            format!("GitHub rejected the login while reading {repo}"),
+            "gh auth login, or replace GH_TOKEN if it is set",
+        ),
+        (GitHubStatus::NotRegistered | GitHubStatus::NotConfigured, ..) => Check::fail(
+            format!("{repo} is not registered on GitHub"),
+            format!(
+                "runner remove {repo} --local (this deletes its checkouts), then: runner up {repo}"
+            ),
+        ),
+        (GitHubStatus::Unknown, ..) => Check::fail(
+            format!("{repo} could not be read on GitHub"),
+            format!(
+                "check your connection and admin access; if the repo is gone: runner remove {repo} --local"
+            ),
+        ),
+        (GitHubStatus::Offline, ServiceState::Running, _) => Check::fail(
+            format!("{repo} is running but GitHub sees it offline"),
+            format!(
+                "check your connection, then the newest log in {}",
+                report.runner.folder.join("_diag").display()
+            ),
+        ),
+        (GitHubStatus::Offline, service, _) => Check::fail(
+            format!("{repo} is offline and its service is {}", service.as_str()),
+            format!("runner start {repo}"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warns_when_disk_space_is_low() {
+        assert_eq!(check_space(10_000_000_000).level, Level::Ok);
+        let low = check_space(9_999_999_999);
+        assert_eq!(low.level, Level::Warn);
+        assert_eq!(low.message, "only 9 GB of disk space free");
+        assert!(low.fix.unwrap().contains("runner list"));
+    }
+}

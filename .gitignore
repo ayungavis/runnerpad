@@ -2,9 +2,17 @@
 !/.github/
 !/.gitignore
 !/AGENTS.md
+!/Cargo.lock
+!/Cargo.toml
 !/LICENSE
 !/Makefile
 !/README.md
+!/apps/
 !/bin/
+!/clippy.toml
+!/crates/
+!/deny.toml
+!/docs/
+!/rust-toolchain.toml
 !/test/
 .DS_Store

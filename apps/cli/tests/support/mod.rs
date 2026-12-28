@@ -1,0 +1,181 @@
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    reason = "test support shared by several test files"
+)]
+
+use std::{
+    collections::HashMap,
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, Mutex},
+    thread,
+};
+
+use tempfile::TempDir;
+
+type Responses = Arc<Mutex<HashMap<String, (u16, String)>>>;
+
+pub struct Machine {
+    root: TempDir,
+    api_url: String,
+    responses: Responses,
+}
+
+pub struct Outcome {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Machine {
+    pub fn new() -> Self {
+        let root = TempDir::new().unwrap();
+        fs::create_dir(root.path().join("tools")).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api_url = format!("http://{}", listener.local_addr().unwrap());
+        let responses = Responses::default();
+        let served = Arc::clone(&responses);
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                respond(&stream.unwrap(), &served);
+            }
+        });
+        Self {
+            root,
+            api_url,
+            responses,
+        }
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.root.path().join("runner home")
+    }
+
+    pub fn folder(&self, folder: &str) -> PathBuf {
+        self.home().join("repos").join(folder)
+    }
+
+    pub fn install(&self, folder: &str, agent_name: &str) -> PathBuf {
+        let path = self.folder(folder);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(
+            path.join(".runner"),
+            format!("\u{feff}{{\"agentId\": 1, \"agentName\": \"{agent_name}\"}}"),
+        )
+        .unwrap();
+        path
+    }
+
+    pub fn install_service(&self, folder: &str) {
+        fs::write(
+            self.folder(folder).join(".service"),
+            "/Users/me/Library/LaunchAgents/actions.runner.me-App.mac-app.plist\n",
+        )
+        .unwrap();
+    }
+
+    pub fn github(&self, path: &str, status: u16, body: &str) {
+        self.responses
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), (status, body.to_owned()));
+    }
+
+    pub fn github_repo(&self, repo: &str, private: bool, runners: &str) {
+        self.github(
+            &format!("/repos/{repo}"),
+            200,
+            &format!("{{\"private\": {private}}}"),
+        );
+        self.github(&runners_path(repo, 1), 200, &runners_body(runners));
+    }
+
+    #[cfg(unix)]
+    pub fn tool(&self, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.tools().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    pub fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_runner"));
+        command
+            .args(arguments)
+            .env("PATH", self.tools())
+            .env("RUNNER_HOME", self.home())
+            .env("GITHUB_API_URL", &self.api_url)
+            .env("GH_TOKEN", "good-token")
+            .env("NO_COLOR", "1");
+        command
+    }
+
+    pub fn run(&self, arguments: &[&str]) -> Outcome {
+        outcome(&mut self.command(arguments))
+    }
+
+    fn tools(&self) -> PathBuf {
+        Path::join(self.root.path(), "tools")
+    }
+}
+
+pub fn outcome(command: &mut Command) -> Outcome {
+    let output = command.output().unwrap();
+    Outcome {
+        code: output.status.code(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+pub fn runners_path(repo: &str, page: u32) -> String {
+    format!("/repos/{repo}/actions/runners?per_page=100&page={page}")
+}
+
+pub fn runners_body(runners: &str) -> String {
+    format!("{{\"total_count\": 1, \"runners\": [{runners}]}}")
+}
+
+pub fn runner_entry(name: &str, status: &str) -> String {
+    format!(
+        "{{\"id\": 1, \"name\": \"{name}\", \"os\": \"macOS\", \"status\": \"{status}\", \
+         \"busy\": false, \"labels\": [{{\"name\": \"self-hosted\"}}, {{\"name\": \"app\"}}]}}"
+    )
+}
+
+fn respond(mut stream: &TcpStream, responses: &Responses) {
+    let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+    let Some(request) = lines.next() else { return };
+    let authorized = lines
+        .take_while(|line| !line.is_empty())
+        .filter(|line| line.eq_ignore_ascii_case("authorization: Bearer good-token"))
+        .count()
+        == 1;
+    let path = request.split(' ').nth(1).unwrap();
+    let (status, body) = if authorized {
+        responses
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or((404, "{}".to_owned()))
+    } else {
+        (401, "{}".to_owned())
+    };
+    let location = if status == 301 {
+        format!("Location: {body}\r\n")
+    } else {
+        String::new()
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} Status\r\n{location}Content-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+}

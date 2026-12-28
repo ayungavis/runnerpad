@@ -115,6 +115,22 @@ A few choices shaped it:
 
 I left out Linux support, a config file and interactive prompts to keep it small and easy to automate.
 
+## Rust version (in progress)
+
+`runner` is being rewritten in Rust to support macOS, Linux and Windows, with many runners on one machine. `bin/runner` stays the supported version until the new one can replace it.
+
+So far the Rust program has `list` and `doctor`, for Apple Silicon Macs. It adds each runner's disk use, a warning when space is low, and `doctor --json`. To try it on runners created by `bin/runner`, run this from the project folder:
+
+```bash
+make build
+RUNNER_HOME="$PWD" ./target/release/runner doctor
+```
+
+| Variable | What it does |
+| --- | --- |
+| `RUNNER_HOME` | Folder that holds the runners. Defaults to `~/.actions-runners` |
+| `GH_TOKEN` | GitHub token to use instead of the GitHub CLI's login |
+
 ## Development
 
 ```bash
@@ -122,7 +138,15 @@ make setup
 make check
 ```
 
-`make check` runs the formatter check, ShellCheck and the tests. The tests use a fake `gh` and a temporary folder, so they never touch GitHub or your runners.
+`make check` checks the formatting, linting, dependencies and tests of both versions. The tests use a fake GitHub and temporary folders, so they never touch GitHub or your runners.
+
+| Path | What it holds |
+| --- | --- |
+| `bin/runner`, `test/` | The Bash version and its tests |
+| `crates/runner` | Rules only, without I/O |
+| `crates/runner-adapters` | GitHub API, login, files, disk and services |
+| `apps/cli` | Commands, output and end-to-end tests |
+| `docs/decisions.md` | Why things are the way they are |
 
 ## License
 
