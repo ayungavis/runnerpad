@@ -56,7 +56,7 @@ pub fn check_space(available_bytes: u64) -> Check {
     } else {
         Check::warn(
             format!("only {space}"),
-            "free up space; see each runner's size with: runner list",
+            "free up space; see each runner's size with: runnerpad list",
         )
     }
 }
@@ -86,13 +86,13 @@ pub fn check_runner(report: &RunnerReport) -> Check {
         (GitHubStatus::NotRegistered | GitHubStatus::NotConfigured, ..) => Check::fail(
             format!("{repo} is not registered on GitHub"),
             format!(
-                "runner remove {repo} --local (this deletes its checkouts), then: runner up {repo}"
+                "runnerpad remove {repo} --local (this deletes its checkouts), then: runnerpad up {repo}"
             ),
         ),
         (GitHubStatus::Unknown, ..) => Check::fail(
             format!("{repo} could not be read on GitHub"),
             format!(
-                "check your connection and admin access; if the repo is gone: runner remove {repo} --local"
+                "check your connection and admin access; if the repo is gone: runnerpad remove {repo} --local"
             ),
         ),
         (GitHubStatus::Offline, ServiceState::Running, _) => Check::fail(
@@ -104,7 +104,7 @@ pub fn check_runner(report: &RunnerReport) -> Check {
         ),
         (GitHubStatus::Offline, service, _) => Check::fail(
             format!("{repo} is offline and its service is {}", service.as_str()),
-            format!("runner start {repo}"),
+            format!("runnerpad start {repo}"),
         ),
     }
 }
@@ -119,6 +119,6 @@ mod tests {
         let low = check_space(9_999_999_999);
         assert_eq!(low.level, Level::Warn);
         assert_eq!(low.message, "only 9 GB of disk space free");
-        assert!(low.fix.unwrap().contains("runner list"));
+        assert!(low.fix.unwrap().contains("runnerpad list"));
     }
 }

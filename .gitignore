@@ -12,7 +12,12 @@
 !/clippy.toml
 !/crates/
 !/deny.toml
-!/docs/
 !/rust-toolchain.toml
 !/test/
 .DS_Store
+.env
+.env.*
+.credentials*
+.runner
+*.key
+*.pem

@@ -73,7 +73,7 @@ fn reports_a_lost_registration_and_keeps_checking() {
     assert_problem(
         &outcome,
         "me/Lost is not registered on GitHub",
-        "runner remove me/Lost --local (this deletes its checkouts), then: runner up me/Lost",
+        "runnerpad remove me/Lost --local (this deletes its checkouts), then: runnerpad up me/Lost",
     );
     assert!(outcome.stdout.contains("ok    me/Ok is online"));
 }
@@ -86,7 +86,7 @@ fn reports_an_offline_runner_without_a_service() {
     assert_problem(
         &machine.run(&["doctor"]),
         "me/App is offline and its service is not_installed",
-        "runner start me/App",
+        "runnerpad start me/App",
     );
 }
 
@@ -115,7 +115,7 @@ fn reports_an_unreachable_repo() {
     assert_problem(
         &machine.run(&["doctor"]),
         "me/Gone could not be read on GitHub",
-        "check your connection and admin access; if the repo is gone: runner remove me/Gone --local",
+        "check your connection and admin access; if the repo is gone: runnerpad remove me/Gone --local",
     );
 }
 
@@ -129,7 +129,7 @@ fn an_expired_login_is_not_blamed_on_the_repo() {
         "GitHub rejected the login while reading me/App",
         "gh auth login",
     );
-    assert!(!outcome.stdout.contains("runner remove"));
+    assert!(!outcome.stdout.contains("runnerpad remove"));
 }
 
 #[test]
@@ -151,7 +151,12 @@ fn prints_json_for_agents() {
     let lost = checks.last().unwrap();
     assert_eq!(lost["level"], "fail");
     assert_eq!(lost["message"], "me/Lost is not registered on GitHub");
-    assert!(lost["fix"].as_str().unwrap().contains("runner up me/Lost"));
+    assert!(
+        lost["fix"]
+            .as_str()
+            .unwrap()
+            .contains("runnerpad up me/Lost")
+    );
 }
 
 #[cfg(unix)]

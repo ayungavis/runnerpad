@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SOURCE="$(cd "$(dirname "$0")/.." && pwd)/bin/runner"
+SOURCE="$(cd "$(dirname "$0")/.." && pwd)/bin/runnerpad"
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "$SANDBOX"' EXIT
 FAILURES=0
@@ -11,7 +11,7 @@ export TOOLS="$SANDBOX/tools"
 
 build_fake_tools() {
   mkdir -p "$TOOLS/bin" "$TOOLS/app"
-  cp "$SOURCE" "$TOOLS/runner"
+  cp "$SOURCE" "$TOOLS/runnerpad"
 
   cat >"$TOOLS/app/config.sh" <<'FAKE_CONFIG'
 #!/usr/bin/env bash
@@ -77,8 +77,8 @@ new_case() {
   HOME_DIR="$(cd "$HOME_DIR" && pwd -P)"
   export FAKE="$HOME_DIR/fake"
   mkdir -p "$HOME_DIR/bin" "$FAKE"
-  ln "$TOOLS/runner" "$HOME_DIR/bin/runner"
-  RUNNER="$HOME_DIR/bin/runner"
+  ln "$TOOLS/runnerpad" "$HOME_DIR/bin/runnerpad"
+  RUNNER="$HOME_DIR/bin/runnerpad"
   RUNNER_DIR="$HOME_DIR/repos/me__App"
   echo "$DIGEST" >"$FAKE/digest"
   echo true >"$FAKE/private"
@@ -86,7 +86,7 @@ new_case() {
   touch "$FAKE/calls"
 }
 
-runner() {
+runnerpad() {
   STATUS=0
   OUTPUT="$(PATH="$TOOLS/bin:$PATH" "$RUNNER" "$@" 2>&1)" || STATUS=$?
 }
@@ -113,17 +113,17 @@ no_leftovers() { [[ -z "$(find "$HOME_DIR/dist" -name '.download.*')" ]]; }
 build_fake_tools
 
 new_case "lifecycle"
-runner add me/App
+runnerpad add me/App
 check "add registers" prints "runs-on: [self-hosted, macOS, app]"
-runner start me/App
+runnerpad start me/App
 check "start installs the service" called "svc install"
-runner start me/App
+runnerpad start me/App
 check "second start does not reinstall" test "$(grep -c 'svc install' "$FAKE/calls")" -eq 1
-runner run me/App
+runnerpad run me/App
 check "run starts the app" grep -qx run "$FAKE/calls"
-runner list
+runnerpad list
 check "list shows the state" prints "[app]"
-runner remove me/App
+runnerpad remove me/App
 check "remove succeeds" succeeds
 check "remove uninstalls the service" called "svc uninstall"
 check "remove unregisters" called "config remove --token secret"
@@ -131,170 +131,170 @@ check "remove deletes the folder" missing "$RUNNER_DIR"
 
 new_case "failed download"
 touch "$FAKE/fail-download"
-runner update
+runnerpad update
 check "reports it" fails_with "could not download"
 check "leaves nothing behind" no_leftovers
 rm "$FAKE/fail-download"
-runner update
+runnerpad update
 check "retry works" succeeds
 check "retry installs the app" test -x "$HOME_DIR/dist/current/config.sh"
 
 new_case "half-installed app"
 mkdir -p "$HOME_DIR/dist/1.2.3"
-runner update
+runnerpad update
 check "is repaired" test -x "$HOME_DIR/dist/current/config.sh"
 
 new_case "checksum"
 echo "sha256:$(printf '0%.0s' {1..64})" >"$FAKE/digest"
-runner update
+runnerpad update
 check "mismatch is refused" fails_with "checksum mismatch"
 check "mismatch installs nothing" missing "$HOME_DIR/dist/1.2.3"
 : >"$FAKE/digest"
-runner update
+runnerpad update
 check "missing checksum is reported" fails_with "no published checksum"
 
 new_case "failed add"
 touch "$FAKE/fail-config"
-runner add me/App
+runnerpad add me/App
 check "reports it" fails_with "could not register"
 check "leaves no folder" missing "$RUNNER_DIR"
 rm "$FAKE/fail-config"
-runner add me/App
+runnerpad add me/App
 check "retry works" succeeds
-runner add me/App
+runnerpad add me/App
 check "duplicate is refused" fails_with "already has a runner"
 check "duplicate keeps the runner" test -f "$RUNNER_DIR/.runner"
 
 new_case "public repo"
 echo false >"$FAKE/private"
-runner add me/App
+runnerpad add me/App
 check "is refused" fails_with "is public"
 check "is not registered" not_called "config"
-runner add me/App --allow-public
+runnerpad add me/App --allow-public
 check "can be overridden" succeeds
 
 new_case "unreachable repo"
-runner add me/App
-runner start me/App
+runnerpad add me/App
+runnerpad start me/App
 touch "$FAKE/fail-token"
-runner remove me/App
+runnerpad remove me/App
 check "remove explains --local" fails_with "--local"
 check "failed remove keeps the service" not_called "svc uninstall"
-runner remove me/App --local
+runnerpad remove me/App --local
 check "local remove works" succeeds
 check "local remove uninstalls the service" called "svc uninstall"
 check "local remove deletes the folder" missing "$RUNNER_DIR"
 
 new_case "list"
-runner add me/App
-runner add me/Other
+runnerpad add me/App
+runnerpad add me/Other
 : >"$FAKE/runners"
-runner list
+runnerpad list
 check "one line per runner" test "$(grep -c 'not_registered' <<<"$OUTPUT")" -eq 2
 touch "$FAKE/fail-list"
-runner list
+runnerpad list
 check "shows request failures" prints "unknown"
 
 new_case "bad input"
 for repo in "" app a/b/c me/.. ../app 'me/a b' 'me/a"b'; do
-  runner remove "$repo"
+  runnerpad remove "$repo"
   check "rejects '$repo'" fails_with "OWNER/REPO"
 done
-runner remove me/App --force
+runnerpad remove me/App --force
 check "rejects unknown options" fails_with "unknown option"
-runner stop me/App
+runnerpad stop me/App
 check "names a missing runner" fails_with "no runner for me/App"
-runner nonsense
+runnerpad nonsense
 check "rejects unknown commands" fails_with "unknown command"
-runner --help
-check "help succeeds" prints "Usage: runner"
+runnerpad --help
+check "help succeeds" prints "Usage: runnerpad"
 
 new_case "requirements"
 touch "$FAKE/logged-out"
-runner add me/App
+runnerpad add me/App
 check "needs a gh login" fails_with "gh auth login"
 rm "$FAKE/logged-out"
 echo x86_64 >"$FAKE/arch"
-runner add me/App
+runnerpad add me/App
 check "needs Apple Silicon" fails_with "Apple Silicon"
 
 new_case "up"
 printf 'offline\tfalse\t["app"]\n' >"$FAKE/runners"
 cp "$FAKE/runners" "$FAKE/offline"
 printf 'online\tfalse\t["app"]\n' >"$FAKE/runners-after-sleep"
-runner up
+runnerpad up
 check "uses the current repo and prints the label" prints "runs-on: [self-hosted, macOS, app]"
 check "waits until online" called "sleep"
 check "starts the service" called "svc start"
-runner up me/App
+runnerpad up me/App
 check "is repeatable" succeeds
 check "registers once" test "$(grep -c 'config --unattended' "$FAKE/calls")" -eq 1
 check "starts once" test "$(grep -c 'svc start' "$FAKE/calls")" -eq 1
 rm "$FAKE/running"
-runner up me/App
+runnerpad up me/App
 check "restarts an exited service" called "svc stop"
 rm "$FAKE/runners-after-sleep"
 cp "$FAKE/offline" "$FAKE/runners"
-runner up me/App
-check "gives up when it stays offline" fails_with "runner doctor"
+runnerpad up me/App
+check "gives up when it stays offline" fails_with "runnerpad doctor"
 : >"$FAKE/runners"
-runner up me/App
-check "explains a lost registration" fails_with "runner remove me/App --local"
+runnerpad up me/App
+check "explains a lost registration" fails_with "runnerpad remove me/App --local"
 check "keeps the folder of a lost registration" test -d "$RUNNER_DIR"
 
 new_case "up refusals"
 touch "$FAKE/no-repo"
-runner up
-check "needs a repo" fails_with "runner up OWNER/REPO"
+runnerpad up
+check "needs a repo" fails_with "runnerpad up OWNER/REPO"
 echo false >"$FAKE/private"
-runner up me/App
+runnerpad up me/App
 check "refuses public repos" fails_with "is public"
 check "registers nothing" not_called "config"
-runner up --allow-public me/App
+runnerpad up --allow-public me/App
 check "accepts the override in any order" succeeds
-runner up me/App --force
+runnerpad up me/App --force
 check "rejects unknown options" fails_with "unknown option"
 
 new_case "doctor"
-runner doctor
+runnerpad doctor
 check "passes without runners" prints "no runners yet"
-runner up me/App
-runner doctor
+runnerpad up me/App
+runnerpad doctor
 check "passes when online" prints "me/App is online"
 echo false >"$FAKE/private"
-runner doctor
+runnerpad doctor
 check "warns about public repos" prints "warn  me/App is public"
 printf 'offline\tfalse\t["app"]\n' >"$FAKE/runners"
-runner doctor
+runnerpad doctor
 check "reports a running but offline runner" fails_with "_diag"
 rm "$FAKE/running"
-runner doctor
-check "reports a dead service" fails_with "fix: runner start me/App"
+runnerpad doctor
+check "reports a dead service" fails_with "fix: runnerpad start me/App"
 : >"$FAKE/runners"
-runner doctor
-check "reports a lost registration" fails_with "fix: runner remove me/App --local"
+runnerpad doctor
+check "reports a lost registration" fails_with "fix: runnerpad remove me/App --local"
 touch "$FAKE/fail-list"
-runner doctor
+runnerpad doctor
 check "reports unreachable repos" fails_with "could not be read"
 touch "$FAKE/logged-out"
-runner doctor
+runnerpad doctor
 check "reports a missing login" fails_with "fix: gh auth login"
 
 new_case "list --json"
-runner list --json
+runnerpad list --json
 check "is an empty array without runners" test "$OUTPUT" = "[]"
-runner up me/App
-runner add me/Other
-runner list --json
+runnerpad up me/App
+runnerpad add me/Other
+runnerpad list --json
 check "is valid JSON with every runner" test "$(plutil -extract 1.repo raw -o - - <<<"$OUTPUT")" = "me/Other"
 check "includes state and labels" prints '"status":"online","busy":false,"service":"running","labels":["app"]'
-runner list --yaml
+runnerpad list --yaml
 check "rejects unknown options" fails_with "unknown option"
 
 new_case "symlink"
-ln -s "$RUNNER" "$HOME_DIR/linked-runner"
-RUNNER="$HOME_DIR/linked-runner"
-runner add me/App
+ln -s "$RUNNER" "$HOME_DIR/linked-runnerpad"
+RUNNER="$HOME_DIR/linked-runnerpad"
+runnerpad add me/App
 check "uses the real project folder" test -d "$RUNNER_DIR"
 
 [[ $FAILURES -eq 0 ]] || {

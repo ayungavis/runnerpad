@@ -9,23 +9,23 @@ pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or 
 pub enum CliError {
     #[error("no home folder found")]
     #[diagnostic(
-        code(runner::no_home),
-        help("set RUNNER_HOME to a folder for the runners")
+        code(runnerpad::no_home),
+        help("set RUNNERPAD_HOME to a folder for the runners")
     )]
     NoHome,
     #[error(transparent)]
-    #[diagnostic(code(runner::login), help("{}", LOGIN_HELP))]
+    #[diagnostic(code(runnerpad::login), help("{}", LOGIN_HELP))]
     Login(#[from] LoginError),
     #[error(transparent)]
-    #[diagnostic(code(runner::api_url), help("check GITHUB_API_URL"))]
+    #[diagnostic(code(runnerpad::api_url), help("check GITHUB_API_URL"))]
     ApiUrl(#[from] InvalidApiUrl),
     #[error(transparent)]
-    #[diagnostic(code(runner::store), help("check that you can read RUNNER_HOME"))]
+    #[diagnostic(code(runnerpad::store), help("check that you can read RUNNERPAD_HOME"))]
     Store(#[from] StoreError),
     #[error("problems found: {0}")]
-    #[diagnostic(code(runner::problems_found))]
+    #[diagnostic(code(runnerpad::problems_found))]
     ProblemsFound(usize),
     #[error("could not write the output")]
-    #[diagnostic(code(runner::output))]
+    #[diagnostic(code(runnerpad::output))]
     Output(#[from] io::Error),
 }

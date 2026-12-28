@@ -54,7 +54,7 @@ fn check_disk(home: &RunnerHome) -> Check {
         Ok(bytes) => check_space(bytes),
         Err(error) => Check::warn(
             format!("could not measure free disk space: {error}"),
-            "check that you can read RUNNER_HOME",
+            "check that you can read RUNNERPAD_HOME",
         ),
     }
 }
@@ -70,7 +70,7 @@ fn check_runners(home: &RunnerHome, github: &impl GitHub) -> Result<Vec<Check>, 
     }
     if checks.is_empty() {
         checks.push(Check::ok(
-            "no runners yet; add one with: runner up OWNER/REPO",
+            "no runners yet; add one with: runnerpad up OWNER/REPO",
         ));
     }
     Ok(checks)

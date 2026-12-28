@@ -14,7 +14,7 @@ use error::CliError;
 use runner_adapters::{GitHubApi, RunnerHome};
 
 #[derive(Debug, Parser)]
-#[command(name = "runner", version, about)]
+#[command(name = "runnerpad", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -47,7 +47,7 @@ fn main() -> ExitCode {
 fn report(error: CliError) -> io::Result<()> {
     let mut stderr = io::stderr().lock();
     match error {
-        CliError::ProblemsFound(_) => writeln!(stderr, "runner: {error}"),
+        CliError::ProblemsFound(_) => writeln!(stderr, "runnerpad: {error}"),
         error => writeln!(stderr, "{:?}", miette::Report::new(error)),
     }
 }
@@ -61,10 +61,10 @@ fn run(cli: &Cli) -> Result<(), CliError> {
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {
-    env::var_os("RUNNER_HOME")
+    env::var_os("RUNNERPAD_HOME")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".actions-runners")))
+        .or_else(|| env::home_dir().map(|home| home.join(".runnerpad")))
         .map(RunnerHome::new)
         .ok_or(CliError::NoHome)
 }

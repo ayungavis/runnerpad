@@ -224,11 +224,11 @@ fn explains_a_repo_it_cannot_access() {
 fn uses_a_folder_in_the_home_directory_by_default() {
     let machine = Machine::new();
     let home = machine.home();
-    fs::create_dir_all(home.join(".actions-runners/repos/me__App")).unwrap();
+    fs::create_dir_all(home.join(".runnerpad/repos/me__App")).unwrap();
     let outcome = outcome(
         machine
             .command(&["list"])
-            .env_remove("RUNNER_HOME")
+            .env_remove("RUNNERPAD_HOME")
             .env("HOME", &home)
             .env("USERPROFILE", &home),
     );

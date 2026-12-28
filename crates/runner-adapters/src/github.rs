@@ -55,7 +55,7 @@ impl GitHubApi {
         let agent = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
             .redirect_auth_headers(RedirectAuthHeaders::SameHost)
-            .user_agent("actions-runners")
+            .user_agent("runnerpad")
             .build()
             .new_agent();
         Ok(Self {

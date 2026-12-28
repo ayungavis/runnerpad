@@ -103,11 +103,11 @@ impl Machine {
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_runner"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_runnerpad"));
         command
             .args(arguments)
             .env("PATH", self.tools())
-            .env("RUNNER_HOME", self.home())
+            .env("RUNNERPAD_HOME", self.home())
             .env("GITHUB_API_URL", &self.api_url)
             .env("GH_TOKEN", "good-token")
             .env("NO_COLOR", "1");

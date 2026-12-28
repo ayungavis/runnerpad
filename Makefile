@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help setup build test test-bash test-rust lint lint-bash lint-rust layers deny fmt fmt-check check clean
 
-SCRIPTS := bin/runner test/runner_test.sh
+SCRIPTS := bin/runnerpad test/runnerpad_test.sh
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -16,7 +16,7 @@ build: ## Build the release program into target/release
 test: test-bash test-rust ## Run every test against a fake GitHub
 
 test-bash: ## Test the Bash script
-	./test/runner_test.sh
+	./test/runnerpad_test.sh
 
 test-rust: ## Test the Rust program
 	cargo test --workspace --locked

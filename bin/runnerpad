@@ -12,7 +12,7 @@ usage() {
   cat <<'USAGE'
 Manage self-hosted GitHub Actions runners on this Mac, one per repo.
 
-Usage: runner <command> [OWNER/REPO] [options]
+Usage: runnerpad <command> [OWNER/REPO] [options]
 
   up [OWNER/REPO] [--allow-public]  add the runner if missing, start it and wait until it is online;
                                     safe to repeat; defaults to the repo in the current folder
@@ -31,7 +31,7 @@ USAGE
 }
 
 die() {
-  echo "runner: $*" >&2
+  echo "runnerpad: $*" >&2
   exit 1
 }
 
@@ -169,7 +169,7 @@ cmd_add() {
   register_runner "$repo"
   echo
   echo "Registered. In $repo's workflow use:  $(runs_on_for "$repo")"
-  echo "Then start it:  runner start $repo"
+  echo "Then start it:  runnerpad start $repo"
 }
 
 wait_until_online() {
@@ -179,7 +179,7 @@ wait_until_online() {
     [[ "$status" != "online" ]] || return 0
     sleep 2
   done
-  die "$1 did not come online within a minute; run: runner doctor"
+  die "$1 did not come online within a minute; run: runnerpad doctor"
 }
 
 cmd_up() {
@@ -199,7 +199,7 @@ cmd_up() {
   require_gh
   if [[ -z "$repo" ]]; then
     repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" ||
-      die "no GitHub repo found in this folder; use: runner up OWNER/REPO"
+      die "no GitHub repo found in this folder; use: runnerpad up OWNER/REPO"
     require_repo "$repo"
   fi
   echo "Setting up the runner for $repo"
@@ -208,7 +208,7 @@ cmd_up() {
     IFS=$'\t' read -r status _ <<<"$(github_state_for "$repo")"
     case "$status" in
       not_registered | not_configured)
-        die "$repo has a runner folder that GitHub no longer knows. Run: runner remove $repo --local (this deletes its checkouts), then: runner up $repo"
+        die "$repo has a runner folder that GitHub no longer knows. Run: runnerpad remove $repo --local (this deletes its checkouts), then: runnerpad up $repo"
         ;;
       unknown) die "could not read the runners of $repo; you need admin access" ;;
     esac
@@ -230,7 +230,7 @@ cmd_remove() {
   if [[ "${2:-}" != "--local" ]]; then
     require_gh
     token="$(gh api -X POST "repos/$repo/actions/runners/remove-token" --jq .token)" ||
-      die "could not get a removal token. If the repo is gone or you lost access, use: runner remove $repo --local"
+      die "could not get a removal token. If the repo is gone or you lost access, use: runnerpad remove $repo --local"
   fi
   if [[ -f "$dir/.service" ]]; then
     (cd "$dir" && ./svc.sh uninstall)
@@ -303,12 +303,12 @@ check_runner() {
     online/*) echo "ok    $repo is online" ;;
     not_registered/* | not_configured/*)
       report_problem "$repo is not registered on GitHub" \
-        "runner remove $repo --local (this deletes its checkouts), then: runner up $repo"
+        "runnerpad remove $repo --local (this deletes its checkouts), then: runnerpad up $repo"
       return 1
       ;;
     unknown/*)
       report_problem "$repo could not be read on GitHub" \
-        "check your connection and admin access; if the repo is gone: runner remove $repo --local"
+        "check your connection and admin access; if the repo is gone: runnerpad remove $repo --local"
       return 1
       ;;
     */running)
@@ -317,7 +317,7 @@ check_runner() {
       return 1
       ;;
     *)
-      report_problem "$repo is $status and its service is $service" "runner start $repo"
+      report_problem "$repo is $status and its service is $service" "runnerpad start $repo"
       return 1
       ;;
   esac
@@ -341,7 +341,7 @@ cmd_doctor() {
   fi
   echo "ok    GitHub CLI is logged in"
   repos="$(all_repos)"
-  [[ -n "$repos" ]] || echo "ok    no runners yet; add one with: runner up OWNER/REPO"
+  [[ -n "$repos" ]] || echo "ok    no runners yet; add one with: runnerpad up OWNER/REPO"
   for repo in $repos; do
     check_runner "$repo" || problems=$((problems + 1))
   done
@@ -366,5 +366,5 @@ case "$command" in
     usage >&2
     exit 1
     ;;
-  *) die "unknown command: $command (see runner help)" ;;
+  *) die "unknown command: $command (see runnerpad help)" ;;
 esac
