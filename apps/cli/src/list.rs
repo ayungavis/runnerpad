@@ -80,3 +80,16 @@ fn text(row: &Row) -> String {
         row.labels.join(",")
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_sizes_in_readable_units() {
+        assert_eq!(human_size(0), "0 MB");
+        assert_eq!(human_size(950_000_000), "950 MB");
+        assert_eq!(human_size(1_000_000_000), "1.0 GB");
+        assert_eq!(human_size(12_990_000_000), "12.9 GB");
+    }
+}

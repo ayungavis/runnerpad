@@ -38,7 +38,7 @@ fn passes_without_runners() {
     let outcome = Machine::new().run(&["doctor"]);
     assert_healthy(&outcome);
     assert!(outcome.stdout.contains("no runners yet"));
-    assert!(outcome.stdout.contains(" free"));
+    assert!(outcome.stdout.contains(" GB of disk space free"));
 }
 
 #[test]
@@ -152,4 +152,17 @@ fn prints_json_for_agents() {
     assert_eq!(lost["level"], "fail");
     assert_eq!(lost["message"], "me/Lost is not registered on GitHub");
     assert!(lost["fix"].as_str().unwrap().contains("runner up me/Lost"));
+}
+
+#[cfg(unix)]
+#[test]
+fn tells_a_logged_out_github_cli_from_a_missing_one() {
+    let machine = Machine::new();
+    machine.tool("gh", "exit 1");
+    let outcome = outcome(machine.command(&["doctor"]).env_remove("GH_TOKEN"));
+    assert_problem(
+        &outcome,
+        "GitHub CLI is not logged in",
+        "install the GitHub CLI",
+    );
 }
