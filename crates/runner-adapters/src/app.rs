@@ -1,7 +1,6 @@
 use std::{
     fs::{self, File},
     io::{self, Read},
-    os,
     path::{Path, PathBuf},
 };
 
@@ -138,7 +137,7 @@ fn link_current(dist: &Path, version: &str) -> io::Result<()> {
     if next.is_symlink() {
         fs::remove_file(&next)?;
     }
-    os::unix::fs::symlink(version, &next)?;
+    std::os::unix::fs::symlink(version, &next)?;
     fs::rename(next, dist.join("current"))
 }
 
