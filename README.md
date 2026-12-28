@@ -147,7 +147,9 @@ make check
 | `bin/runnerpad` | The original Bash version, which will be removed |
 | `test/` | Tests for the installer and the Bash version |
 
-To publish a release, set the version in `Cargo.toml`, push it, wait for CI, then run `make release VERSION=1.2.3`.
+CI runs on Linux, Windows and an Intel Mac. A separate `apple silicon` workflow runs the same Mac tests, but it isn't required, because GitHub often has no free Apple Silicon Mac.
+
+To publish a release, set the version in `Cargo.toml`, push it, and wait for CI. Then run `make release VERSION=1.2.3` on an Apple Silicon Mac, which runs every check there before it publishes.
 
 ## License
 

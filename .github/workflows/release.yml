@@ -9,21 +9,19 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [macos-latest, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: make package
       - name: Check that the tag matches the program
-        run: test "$(./target/release/runnerpad --version)" = "runnerpad ${GITHUB_REF_NAME#v}"
+        run: test "$(./target/x86_64-apple-darwin/release/runnerpad --version)" = "runnerpad ${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ matrix.os }}
+          name: package
           path: target/package/*
           if-no-files-found: error
 
@@ -41,8 +39,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          name: package
           path: package
-          merge-multiple: true
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: package/*.tar.gz
@@ -53,11 +51,7 @@ jobs:
 
   try-install:
     needs: publish
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - name: Install like a new user
