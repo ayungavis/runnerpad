@@ -8,7 +8,6 @@
 !/Makefile
 !/README.md
 !/apps/
-!/bin/
 !/clippy.toml
 !/crates/
 !/deny.toml

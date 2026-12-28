@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build package release test test-bash test-rust test-service lint lint-bash lint-rust layers deny fmt fmt-check check clean
+.PHONY: help setup build package release test test-install test-rust test-service lint lint-shell lint-rust layers deny fmt fmt-check check clean
 
-SCRIPTS := bin/runnerpad install.sh test/install_test.sh test/runnerpad_test.sh
+SCRIPTS := install.sh test/install_test.sh
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-13s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -35,10 +35,9 @@ release: ## Publish a release from an Apple Silicon Mac: make release VERSION=1.
 	git tag "v$(VERSION)"
 	git push origin "v$(VERSION)"
 
-test: test-bash test-rust ## Run every test against a fake GitHub
+test: test-install test-rust ## Run every test against a fake GitHub
 
-test-bash: ## Test the Bash script and the installer
-	./test/runnerpad_test.sh
+test-install: ## Test the installer
 	./test/install_test.sh
 
 test-rust: ## Test the Rust program
@@ -47,9 +46,9 @@ test-rust: ## Test the Rust program
 test-service: ## Test a real Mac service; only for CI machines
 	cargo test --locked -p cli --test real_service -- --ignored
 
-lint: lint-bash lint-rust layers deny ## Run every linter
+lint: lint-shell lint-rust layers deny ## Run every linter
 
-lint-bash: ## Lint the shell scripts
+lint-shell: ## Lint the shell scripts
 	shellcheck $(SCRIPTS)
 
 lint-rust: ## Lint the Rust code

@@ -144,8 +144,7 @@ make check
 | `crates/runner-adapters` | GitHub API, login, files, disk and services |
 | `apps/cli` | Commands, output and end-to-end tests |
 | `install.sh` | The installer |
-| `bin/runnerpad` | The original Bash version, which will be removed |
-| `test/` | Tests for the installer and the Bash version |
+| `test/` | Tests for the installer |
 
 CI runs on Linux, Windows and an Intel Mac. A separate `apple silicon` workflow runs the same Mac tests, but it isn't required, because GitHub often has no free Apple Silicon Mac.
 
