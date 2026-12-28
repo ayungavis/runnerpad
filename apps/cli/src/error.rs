@@ -1,7 +1,7 @@
 use std::io;
 
 use miette::Diagnostic;
-use runner_adapters::{InvalidApiUrl, LoginError, StoreError};
+use runner_adapters::{AppError, InvalidApiUrl, LockError, LoginError, StoreError};
 
 pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or set GH_TOKEN";
 
@@ -22,6 +22,21 @@ pub enum CliError {
     #[error(transparent)]
     #[diagnostic(code(runnerpad::store), help("check that you can read RUNNERPAD_HOME"))]
     Store(#[from] StoreError),
+    #[error(transparent)]
+    #[diagnostic(
+        code(runnerpad::app),
+        help("check your connection and free disk space, then run: runnerpad update")
+    )]
+    App(#[from] AppError),
+    #[error(transparent)]
+    #[diagnostic(
+        code(runnerpad::lock),
+        help("wait for the other command to finish, then try again")
+    )]
+    Lock(#[from] LockError),
+    #[error("runnerpad does not support this system yet")]
+    #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
+    Unsupported,
     #[error("problems found: {0}")]
     #[diagnostic(code(runnerpad::problems_found))]
     ProblemsFound(usize),

@@ -17,7 +17,14 @@ use std::{
 
 use tempfile::TempDir;
 
-type Responses = Arc<Mutex<HashMap<String, (u16, String)>>>;
+type Responses = Arc<Mutex<HashMap<String, Response>>>;
+
+#[derive(Clone)]
+struct Response {
+    status: u16,
+    body: Vec<u8>,
+    missing_bytes: usize,
+}
 
 pub struct Machine {
     root: TempDir,
@@ -82,7 +89,19 @@ impl Machine {
         self.responses
             .lock()
             .unwrap()
-            .insert(path.to_owned(), (status, body.to_owned()));
+            .insert(path.to_owned(), Response::new(status, body.as_bytes()));
+    }
+
+    pub fn download(&self, path: &str, body: &[u8], missing_bytes: usize) -> String {
+        let response = Response {
+            missing_bytes,
+            ..Response::new(200, body)
+        };
+        self.responses
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), response);
+        format!("{}{path}", self.api_url)
     }
 
     pub fn github_repo(&self, repo: &str, private: bool, runners: &str) {
@@ -147,35 +166,47 @@ pub fn runner_entry(name: &str, status: &str) -> String {
     )
 }
 
+impl Response {
+    fn new(status: u16, body: &[u8]) -> Self {
+        Self {
+            status,
+            body: body.to_owned(),
+            missing_bytes: 0,
+        }
+    }
+}
+
 fn respond(mut stream: &TcpStream, responses: &Responses) {
     let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
     let Some(request) = lines.next() else { return };
-    let authorized = lines
+    let logins: Vec<_> = lines
         .take_while(|line| !line.is_empty())
-        .filter(|line| line.eq_ignore_ascii_case("authorization: Bearer good-token"))
-        .count()
-        == 1;
+        .filter(|line| line.to_ascii_lowercase().starts_with("authorization:"))
+        .collect();
     let path = request.split(' ').nth(1).unwrap();
-    let (status, body) = if authorized {
-        responses
-            .lock()
-            .unwrap()
-            .get(path)
-            .cloned()
-            .unwrap_or((404, "{}".to_owned()))
+    let is_allowed = if path.starts_with("/download/") {
+        logins.is_empty()
     } else {
-        (401, "{}".to_owned())
+        logins.len() == 1 && logins[0].eq_ignore_ascii_case("authorization: Bearer good-token")
     };
-    let location = if status == 301 {
-        format!("Location: {body}\r\n")
+    let response = if is_allowed {
+        responses.lock().unwrap().get(path).cloned()
+    } else {
+        Some(Response::new(401, b"{}"))
+    }
+    .unwrap_or_else(|| Response::new(404, b"{}"));
+    let location = if response.status == 301 {
+        format!("Location: {}\r\n", String::from_utf8_lossy(&response.body))
     } else {
         String::new()
     };
     write!(
         stream,
-        "HTTP/1.1 {status} Status\r\n{location}Content-Type: application/json\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
+        "HTTP/1.1 {} Status\r\n{location}Content-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        response.status,
+        response.body.len() + response.missing_bytes
     )
     .unwrap();
+    stream.write_all(&response.body).unwrap();
 }

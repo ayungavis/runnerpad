@@ -1,7 +1,9 @@
+mod app;
 mod diagnosis;
 mod repo;
 mod report;
 
+pub use app::Platform;
 pub use diagnosis::{Check, Level, check_runner, check_space, check_visibility};
 pub use repo::{InvalidRepoName, RepoName};
 pub use report::{

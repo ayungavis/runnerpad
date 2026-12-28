@@ -1,6 +1,7 @@
 mod doctor;
 mod error;
 mod list;
+mod update;
 
 use std::{
     env,
@@ -11,6 +12,7 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use error::CliError;
+use runner::Platform;
 use runner_adapters::{GitHubApi, RunnerHome};
 
 #[derive(Debug, Parser)]
@@ -32,6 +34,8 @@ enum Command {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
     },
+    #[command(about = "Download the newest runner app for future runners")]
+    Update,
 }
 
 fn main() -> ExitCode {
@@ -56,8 +60,22 @@ fn run(cli: &Cli) -> Result<(), CliError> {
     match cli.command {
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, json)?,
+        Command::Update => {
+            let platform = platform()?;
+            update::run(&runner_home()?, &github()?, platform)?;
+        }
     }
     Ok(())
+}
+
+fn platform() -> Result<Platform, CliError> {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Ok(Platform::MacArm64)
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Ok(Platform::MacX64)
+    } else {
+        Err(CliError::Unsupported)
+    }
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {
