@@ -1,13 +1,13 @@
 # Agent guide
 
-`runnerpad` manages self-hosted GitHub Actions runners. `bin/runnerpad` is the supported Bash version for Macs. A Rust version is replacing it in stages and has `list`, `doctor`, `update` and `add` so far. Read `README.md` for the commands and layout.
+`runnerpad` manages self-hosted GitHub Actions runners. `bin/runnerpad` is the supported Bash version for Macs. A Rust version is replacing it in stages and has every command except `up` and `remove` so far. Read `README.md` for the commands and layout.
 
 ## Safety
 
 - Never read, print or copy `.credentials*`, `.env` or `.runner` files in `repos/`. They belong to live runners.
 - Never edit or delete anything in `repos/` by hand.
 - Ask the user before using `--allow-public` or `runnerpad remove`. The first lets strangers' pull requests reach this Mac; the second deletes checkouts.
-- Never test against real runners. The tests use a fake GitHub and temporary folders.
+- Never test against real runners. The tests use a fake GitHub and temporary folders. Never run `make test-service` outside CI; it installs a real login service.
 - `runnerpad list` and `runnerpad doctor` are read-only and safe to run.
 
 ## Changing the code

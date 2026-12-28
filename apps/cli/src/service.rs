@@ -1,0 +1,104 @@
+use std::{
+    convert::Infallible,
+    io::{self, Write},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+
+use runner::{InstalledRunner, RepoName, ServiceState, service_state};
+use runner_adapters::{RunnerHome, ServiceError, SystemServices};
+
+use crate::error::CliError;
+
+const START_SECONDS: u64 = 2;
+const STOP_SECONDS: u64 = 5;
+
+pub fn start(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
+    let _lock = home.lock()?;
+    let runner = find(home, repo)?;
+    let state = service_state(&runner, &SystemServices);
+    if state == ServiceState::NotInstalled {
+        SystemServices.install(&runner)?;
+    }
+    if state == ServiceState::Exited {
+        SystemServices.stop(&runner)?;
+    }
+    if state != ServiceState::Running {
+        SystemServices.start(&runner)?;
+        let runner = find(home, repo)?;
+        let is_running = || service_state(&runner, &SystemServices) == ServiceState::Running;
+        if !wait_until(START_SECONDS, is_running) {
+            return Err(CliError::NotRunning {
+                repo: repo.clone(),
+                logs: runner.folder.join("_diag"),
+            });
+        }
+    }
+    writeln!(io::stdout().lock(), "The runner for {repo} is running")?;
+    Ok(())
+}
+
+pub fn stop(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
+    let _lock = home.lock()?;
+    let runner = find(home, repo)?;
+    if is_loaded(&runner) {
+        SystemServices.stop(&runner)?;
+        if !wait_until(STOP_SECONDS, || !is_loaded(&runner)) {
+            return Err(ServiceError::Failed { action: "stop" }.into());
+        }
+    }
+    writeln!(io::stdout().lock(), "The runner for {repo} is stopped")?;
+    Ok(())
+}
+
+pub fn status(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
+    let state = service_state(&find(home, repo)?, &SystemServices);
+    writeln!(io::stdout().lock(), "{repo} service: {}", state.as_str())?;
+    Ok(())
+}
+
+pub fn run(home: &RunnerHome, repo: &RepoName) -> Result<Infallible, CliError> {
+    let runner = find(home, repo)?;
+    let path = runner.folder.join("run.sh");
+    let mut command = Command::new(&path);
+    command
+        .current_dir(&runner.folder)
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN");
+    let source = replace_process(&mut command);
+    Err(ServiceError::NoScript { path, source }.into())
+}
+
+#[cfg(unix)]
+fn replace_process(command: &mut Command) -> io::Error {
+    std::os::unix::process::CommandExt::exec(command)
+}
+
+#[cfg(not(unix))]
+fn replace_process(_command: &mut Command) -> io::Error {
+    io::ErrorKind::Unsupported.into()
+}
+
+fn is_loaded(runner: &InstalledRunner) -> bool {
+    !matches!(
+        service_state(runner, &SystemServices),
+        ServiceState::NotInstalled | ServiceState::Stopped
+    )
+}
+
+fn wait_until(seconds: u64, is_done: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while !is_done() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+fn find(home: &RunnerHome, repo: &RepoName) -> Result<InstalledRunner, CliError> {
+    home.find(repo)?
+        .ok_or_else(|| CliError::NoRunner(repo.clone()))
+}

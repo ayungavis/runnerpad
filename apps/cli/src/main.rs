@@ -2,6 +2,7 @@ mod add;
 mod doctor;
 mod error;
 mod list;
+mod service;
 mod update;
 
 use std::{
@@ -11,7 +12,7 @@ use std::{
     process::ExitCode,
 };
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use error::CliError;
 use runner::{Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome};
@@ -45,13 +46,27 @@ enum Command {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
     },
+    #[command(about = "Install the login service if needed, then start it")]
+    Start(Target),
+    #[command(about = "Run in this terminal instead of as a service")]
+    Run(Target),
+    #[command(about = "Show the service's state")]
+    Status(Target),
+    #[command(about = "Stop the service")]
+    Stop(Target),
     #[command(about = "Download the newest runner app for future runners")]
     Update,
 }
 
+#[derive(Debug, Args)]
+struct Target {
+    #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+    repo: RepoName,
+}
+
 fn main() -> ExitCode {
     match run(&Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             let _ = report(error);
             ExitCode::FAILURE
@@ -67,7 +82,7 @@ fn report(error: CliError) -> io::Result<()> {
     }
 }
 
-fn run(cli: &Cli) -> Result<(), CliError> {
+fn run(cli: &Cli) -> Result<ExitCode, CliError> {
     match &cli.command {
         Command::Add { repo, allow_public } => {
             let platform = platform()?;
@@ -75,12 +90,28 @@ fn run(cli: &Cli) -> Result<(), CliError> {
         }
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
+        Command::Start(target) => {
+            platform()?;
+            service::start(&runner_home()?, &target.repo)?;
+        }
+        Command::Run(target) => {
+            platform()?;
+            match service::run(&runner_home()?, &target.repo)? {}
+        }
+        Command::Status(target) => {
+            platform()?;
+            service::status(&runner_home()?, &target.repo)?;
+        }
+        Command::Stop(target) => {
+            platform()?;
+            service::stop(&runner_home()?, &target.repo)?;
+        }
         Command::Update => {
             let platform = platform()?;
             update::run(&runner_home()?, &github()?, platform)?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn platform() -> Result<Platform, CliError> {

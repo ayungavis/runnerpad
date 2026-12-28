@@ -33,6 +33,13 @@ impl RunnerHome {
         &self.0
     }
 
+    pub fn find(&self, repo: &RepoName) -> Result<Option<InstalledRunner>, StoreError> {
+        Ok(self
+            .installed()?
+            .into_iter()
+            .find(|runner| runner.repo.folder().eq_ignore_ascii_case(&repo.folder())))
+    }
+
     pub fn installed(&self) -> Result<Vec<InstalledRunner>, StoreError> {
         let repos = self.0.join("repos");
         let failed = |source| StoreError {

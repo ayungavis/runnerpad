@@ -5,14 +5,23 @@ mod support;
 use support::{Machine, outcome};
 
 #[test]
-fn update_stops_before_changing_anything() {
+fn commands_stop_before_changing_anything() {
     let machine = Machine::new();
-    let outcome = outcome(machine.command(&["update"]).env_remove("GH_TOKEN"));
-    assert_eq!(outcome.code, Some(1));
-    assert!(
-        outcome.stderr.contains("does not support this system"),
-        "{}",
-        outcome.stderr
-    );
+    for arguments in [
+        &["update"][..],
+        &["add", "me/App"],
+        &["start", "me/App"],
+        &["stop", "me/App"],
+        &["status", "me/App"],
+        &["run", "me/App"],
+    ] {
+        let outcome = outcome(machine.command(arguments).env_remove("GH_TOKEN"));
+        assert_eq!(outcome.code, Some(1), "{arguments:?}");
+        assert!(
+            outcome.stderr.contains("does not support this system"),
+            "{}",
+            outcome.stderr
+        );
+    }
     assert!(!machine.home().exists());
 }

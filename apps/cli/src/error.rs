@@ -1,8 +1,10 @@
-use std::io;
+use std::{io, path::PathBuf};
 
 use miette::Diagnostic;
 use runner::{GitHubError, RepoName};
-use runner_adapters::{AppError, InvalidApiUrl, LockError, LoginError, RegisterError, StoreError};
+use runner_adapters::{
+    AppError, InvalidApiUrl, LockError, LoginError, RegisterError, ServiceError, StoreError,
+};
 
 pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or set GH_TOKEN";
 
@@ -55,6 +57,24 @@ pub enum CliError {
         help("make the repo private, or accept the risk with --allow-public")
     )]
     PublicRepo(RepoName),
+    #[error("there is no runner for {0}")]
+    #[diagnostic(
+        code(runnerpad::no_runner),
+        help("see your runners with: runnerpad list, or add one with: runnerpad add {0}")
+    )]
+    NoRunner(RepoName),
+    #[error(transparent)]
+    #[diagnostic(
+        code(runnerpad::service),
+        help("read the messages above, then check with: runnerpad doctor")
+    )]
+    Service(#[from] ServiceError),
+    #[error("the runner for {repo} did not stay running")]
+    #[diagnostic(
+        code(runnerpad::not_running),
+        help("read the newest log in {}, then check with: runnerpad doctor", logs.display())
+    )]
+    NotRunning { repo: RepoName, logs: PathBuf },
     #[error("runnerpad does not support this system yet")]
     #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
     Unsupported,

@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build test test-bash test-rust lint lint-bash lint-rust layers deny fmt fmt-check check clean
+.PHONY: help setup build test test-bash test-rust test-service lint lint-bash lint-rust layers deny fmt fmt-check check clean
 
 SCRIPTS := bin/runnerpad test/runnerpad_test.sh
 
 help: ## List the targets
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-13s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 setup: ## Install the development tools
 	command -v cargo >/dev/null || brew install rust
@@ -20,6 +20,9 @@ test-bash: ## Test the Bash script
 
 test-rust: ## Test the Rust program
 	cargo test --workspace --locked
+
+test-service: ## Test a real Mac service; only for CI machines
+	cargo test --locked -p cli --test real_service -- --ignored
 
 lint: lint-bash lint-rust layers deny ## Run every linter
 

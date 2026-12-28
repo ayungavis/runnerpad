@@ -14,4 +14,4 @@ pub use home::{RunnerHome, StoreError};
 pub use lock::{HomeLock, LockError};
 pub use login::{LoginError, github_token};
 pub use registration::RegisterError;
-pub use service::SystemServices;
+pub use service::{ServiceError, SystemServices};

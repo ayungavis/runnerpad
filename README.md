@@ -119,7 +119,7 @@ I left out Linux support, a config file and interactive prompts to keep it small
 
 `runnerpad` is being rewritten in Rust to support macOS, Linux and Windows, with many runners on one machine. `bin/runnerpad` stays the supported version until the new one can replace it.
 
-So far the Rust program has `list`, `doctor`, `update` and `add`, for Apple Silicon and Intel Macs. It adds each runner's disk use, a warning when space is low, and `doctor --json`. To try it on runners created by `bin/runnerpad`, run this from the project folder:
+So far the Rust program has every command except `up` and `remove`, for Apple Silicon and Intel Macs. It adds each runner's disk use, a warning when space is low, and `doctor --json`. To try it on runners created by `bin/runnerpad`, run this from the project folder:
 
 ```bash
 make build

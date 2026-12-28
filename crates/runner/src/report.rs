@@ -95,15 +95,19 @@ pub struct RunnerReport {
     pub error: Option<GitHubError>,
 }
 
+pub fn service_state(runner: &InstalledRunner, services: &impl ServiceManager) -> ServiceState {
+    runner
+        .service
+        .as_deref()
+        .map_or(ServiceState::NotInstalled, |name| services.state(name))
+}
+
 pub fn inspect(
     runner: InstalledRunner,
     github: &impl GitHub,
     services: &impl ServiceManager,
 ) -> RunnerReport {
-    let service = runner
-        .service
-        .as_deref()
-        .map_or(ServiceState::NotInstalled, |name| services.state(name));
+    let service = service_state(&runner, services);
     let mut report = RunnerReport {
         status: GitHubStatus::NotConfigured,
         busy: None,

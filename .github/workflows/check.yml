@@ -19,6 +19,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: make setup
       - run: make check
+      - run: make test-service
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   rust:
     strategy:
@@ -34,3 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - run: make test-service
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
