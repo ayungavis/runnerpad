@@ -1,5 +1,9 @@
 /*
+!/.github/
 !/.gitignore
+!/LICENSE
+!/Makefile
 !/README.md
 !/bin/
+!/test/
 .DS_Store
