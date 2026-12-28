@@ -212,7 +212,7 @@ impl Response {
 }
 
 fn respond(mut stream: &TcpStream, responses: &Responses, requested: &Mutex<Vec<String>>) {
-    let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+    let mut lines = BufReader::new(stream).lines().map_while(Result::ok);
     let Some(request) = lines.next() else { return };
     let logins: Vec<_> = lines
         .take_while(|line| !line.is_empty())
@@ -247,13 +247,13 @@ fn respond(mut stream: &TcpStream, responses: &Responses, requested: &Mutex<Vec<
     } else {
         String::new()
     };
-    write!(
-        stream,
+    let mut message = format!(
         "HTTP/1.1 {} Status\r\n{location}Content-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         response.status,
         response.body.len() + response.missing_bytes
     )
-    .unwrap();
-    stream.write_all(&response.body).unwrap();
+    .into_bytes();
+    message.extend_from_slice(&response.body);
+    let _client_may_hang_up_early = stream.write_all(&message);
 }
