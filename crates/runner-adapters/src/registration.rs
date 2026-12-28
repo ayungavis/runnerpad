@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use runner::RepoName;
+use runner::{InstalledRunner, RepoName};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::{RunnerHome, app::remove_folder};
@@ -19,7 +19,11 @@ pub enum RegisterError {
     NoHostName,
     #[error("GitHub's runner app could not register the runner")]
     Refused,
-    #[error("could not prepare {path}")]
+    #[error("GitHub's runner app could not unregister the runner")]
+    NotUnregistered,
+    #[error("could not delete {path}")]
+    NotDeleted { path: PathBuf, source: io::Error },
+    #[error("could not change {path}")]
     Folder { path: PathBuf, source: io::Error },
 }
 
@@ -37,6 +41,32 @@ impl RunnerHome {
         } else {
             Ok(())
         }
+    }
+
+    pub fn unregister(
+        &self,
+        runner: &InstalledRunner,
+        token: &SecretString,
+    ) -> Result<(), RegisterError> {
+        let status = config_script(&runner.folder, token)
+            .arg("remove")
+            .status()
+            .map_err(|source| RegisterError::Folder {
+                path: runner.folder.clone(),
+                source,
+            })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(RegisterError::NotUnregistered)
+        }
+    }
+
+    pub fn delete(&self, runner: &InstalledRunner) -> Result<(), RegisterError> {
+        remove_folder(&runner.folder).map_err(|source| RegisterError::NotDeleted {
+            path: runner.folder.clone(),
+            source,
+        })
     }
 
     pub fn register(&self, repo: &RepoName, token: &SecretString) -> Result<(), RegisterError> {
@@ -63,19 +93,25 @@ impl RunnerHome {
 }
 
 fn configure(folder: &Path, repo: &RepoName, name: &str, token: &SecretString) -> io::Result<bool> {
-    Command::new(folder.join("config.sh"))
-        .current_dir(folder)
+    let mut command = config_script(folder, token);
+    command
         .args(["--unattended", "--url"])
         .arg(format!("https://github.com/{repo}"))
         .args(["--name", name, "--labels", &repo.label()])
-        .args(["--work", "_work", "--replace"])
+        .args(["--work", "_work", "--replace"]);
+    Ok(command.status()?.success())
+}
+
+fn config_script(folder: &Path, token: &SecretString) -> Command {
+    let mut command = Command::new(folder.join("config.sh"));
+    command
+        .current_dir(folder)
         .env("ACTIONS_RUNNER_INPUT_TOKEN", token.expose_secret())
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_TOKEN")
         .stdin(Stdio::null())
-        .stdout(io::stderr())
-        .status()
-        .map(|status| status.success())
+        .stdout(io::stderr());
+    command
 }
 
 fn host_name() -> Result<String, RegisterError> {

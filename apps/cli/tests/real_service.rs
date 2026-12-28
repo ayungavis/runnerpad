@@ -120,5 +120,11 @@ fn controls_a_real_service() {
 
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
-    runner.succeeds(&["stop", "me/App"]);
+    let service = plist(&runner.folder());
+    runner.succeeds(&["remove", "me/App", "--local"]);
+    assert!(!service.exists());
+    assert!(!runner.folder().exists());
+    let label = service.file_stem().unwrap().to_str().unwrap();
+    let listed = Command::new("launchctl").args(["list", label]).output();
+    assert!(!listed.unwrap().status.success());
 }

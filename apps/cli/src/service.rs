@@ -48,15 +48,21 @@ pub fn ensure_running(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError
 
 pub fn stop(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
     let _lock = home.lock()?;
-    let runner = find(home, repo)?;
-    if is_loaded(&runner) {
-        SystemServices.stop(&runner)?;
-        if !wait_until(STOP_SECONDS, || !is_loaded(&runner)) {
-            return Err(ServiceError::Failed { action: "stop" }.into());
-        }
-    }
+    ensure_stopped(&find(home, repo)?)?;
     writeln!(io::stdout().lock(), "The runner for {repo} is stopped")?;
     Ok(())
+}
+
+pub fn ensure_stopped(runner: &InstalledRunner) -> Result<(), ServiceError> {
+    if !is_loaded(runner) {
+        return Ok(());
+    }
+    SystemServices.stop(runner)?;
+    if wait_until(STOP_SECONDS, || !is_loaded(runner)) {
+        Ok(())
+    } else {
+        Err(ServiceError::Failed { action: "stop" })
+    }
 }
 
 pub fn status(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {

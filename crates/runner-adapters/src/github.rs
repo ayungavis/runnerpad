@@ -137,7 +137,15 @@ impl GitHubApi {
     }
 
     pub fn registration_token(&self, repo: &RepoName) -> Result<SecretString, GitHubError> {
-        let path = format!("/repos/{repo}/actions/runners/registration-token");
+        self.runner_token(repo, "registration-token")
+    }
+
+    pub fn removal_token(&self, repo: &RepoName) -> Result<SecretString, GitHubError> {
+        self.runner_token(repo, "remove-token")
+    }
+
+    fn runner_token(&self, repo: &RepoName, kind: &str) -> Result<SecretString, GitHubError> {
+        let path = format!("/repos/{repo}/actions/runners/{kind}");
         let response = self
             .authorized(self.agent.post(format!("{}{path}", self.url)))
             .send_empty();

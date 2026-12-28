@@ -279,6 +279,7 @@ dependencies = [
  "miette",
  "runner",
  "runner-adapters",
+ "secrecy",
  "serde",
  "serde_json",
  "sha2",

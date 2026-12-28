@@ -8,6 +8,7 @@ case "$1" in
   install) echo "/agents/actions.runner.me-App.mac-app.plist" > .service ;;
   start) : > loaded; : > running ;;
   stop) /bin/rm -f loaded running ;;
+  uninstall) /bin/rm -f .service ;;
 esac
 echo "service script: $1""#;
 

@@ -11,6 +11,8 @@ fn commands_stop_before_changing_anything() {
         &["update"][..],
         &["add", "me/App"],
         &["up", "me/App"],
+        &["remove", "me/App"],
+        &["remove", "me/App", "--local"],
         &["start", "me/App"],
         &["stop", "me/App"],
         &["status", "me/App"],

@@ -45,6 +45,10 @@ impl SystemServices {
     pub fn stop(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
         run_script(runner, "stop")
     }
+
+    pub fn uninstall(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
+        run_script(runner, "uninstall")
+    }
 }
 
 fn run_script(runner: &InstalledRunner, action: &'static str) -> Result<(), ServiceError> {

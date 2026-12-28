@@ -75,6 +75,18 @@ pub enum CliError {
         help("read the newest log in {}, then check with: runnerpad doctor", logs.display())
     )]
     NotRunning { repo: RepoName, logs: PathBuf },
+    #[error("the runner for {0} is running a job")]
+    #[diagnostic(
+        code(runnerpad::busy),
+        help("wait for the job to finish, or cancel it on GitHub, then try again")
+    )]
+    Busy(RepoName),
+    #[error("could not get permission from GitHub to remove the runner for {repo}")]
+    #[diagnostic(
+        code(runnerpad::removal_refused),
+        help("if the repo is gone or you lost access, use: runnerpad remove {repo} --local")
+    )]
+    RemovalRefused { repo: RepoName, source: GitHubError },
     #[error("no GitHub repo found in this folder")]
     #[diagnostic(
         code(runnerpad::no_repo),

@@ -2,6 +2,7 @@ mod add;
 mod doctor;
 mod error;
 mod list;
+mod remove;
 mod service;
 mod up;
 mod update;
@@ -48,6 +49,16 @@ enum Command {
     List {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
+    },
+    #[command(about = "Unregister a runner and delete its folder, including its checkouts")]
+    Remove {
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        repo: RepoName,
+        #[arg(
+            long,
+            help = "Skip GitHub, for a repo that is gone or that you cannot reach"
+        )]
+        local: bool,
     },
     #[command(about = "Install the login service if needed, then start it")]
     Start(Target),
@@ -117,6 +128,14 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         }
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
+        Command::Remove { repo, local } => {
+            platform()?;
+            if *local {
+                remove::run_local(&runner_home()?, repo)?;
+            } else {
+                remove::run(&runner_home()?, &github()?, repo)?;
+            }
+        }
         Command::Start(target) => {
             platform()?;
             service::start(&runner_home()?, &target.repo)?;
