@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use runner::{GitHub, Platform, RepoName};
-use runner_adapters::{GitHubApi, RunnerHome};
+use runner_adapters::{GitHubApi, RunnerHome, is_root};
 
 use crate::{error::CliError, update};
 
@@ -12,6 +12,9 @@ pub fn run(
     repo: &RepoName,
     allow_public: bool,
 ) -> Result<(), CliError> {
+    if is_root() {
+        return Err(CliError::Root);
+    }
     let _lock = home.lock()?;
     home.check_unused(repo)?;
     check_visibility(github, repo, allow_public)?;
@@ -20,7 +23,7 @@ pub fn run(
     writeln!(
         stdout,
         "Registered. In {repo}'s workflow use:  runs-on: [{}]",
-        runs_on(repo).join(", ")
+        runs_on(platform, repo).join(", ")
     )?;
     writeln!(stdout, "Then start it:  runnerpad start {repo}")?;
     Ok(())
@@ -51,6 +54,10 @@ pub fn register(
     Ok(home.register(repo, &token)?)
 }
 
-pub fn runs_on(repo: &RepoName) -> [String; 3] {
-    ["self-hosted".to_owned(), "macOS".to_owned(), repo.label()]
+pub fn runs_on(platform: Platform, repo: &RepoName) -> [String; 3] {
+    [
+        "self-hosted".to_owned(),
+        platform.label().to_owned(),
+        repo.label(),
+    ]
 }

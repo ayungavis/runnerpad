@@ -15,10 +15,10 @@ const MAX_NAME_LENGTH: usize = 64;
 pub enum RegisterError {
     #[error("the repo already has a runner in {0}")]
     Exists(PathBuf),
-    #[error("could not read this Mac's name")]
+    #[error("could not read this machine's name")]
     NoHostName,
     #[error("GitHub's runner app could not register the runner")]
-    Refused,
+    Refused { library_script: PathBuf },
     #[error("GitHub's runner app could not unregister the runner")]
     NotUnregistered,
     #[error("could not delete {path}")]
@@ -88,7 +88,9 @@ impl RunnerHome {
         }
         remove_folder(&folder).map_err(failed)?;
         registered.map_err(failed)?;
-        Err(RegisterError::Refused)
+        Err(RegisterError::Refused {
+            library_script: self.path().join("dist/current/bin/installdependencies.sh"),
+        })
     }
 }
 
@@ -115,15 +117,20 @@ fn config_script(folder: &Path, token: &SecretString) -> Command {
 }
 
 fn host_name() -> Result<String, RegisterError> {
-    let output = Command::new("scutil")
-        .args(["--get", "LocalHostName"])
-        .output()
-        .map_err(|_| RegisterError::NoHostName)?;
-    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let name = if cfg!(target_os = "linux") {
+        fs::read_to_string("/proc/sys/kernel/hostname")
+    } else {
+        Command::new("scutil")
+            .args(["--get", "LocalHostName"])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    .map_err(|_| RegisterError::NoHostName)?;
+    let name = name.trim();
     if name.is_empty() {
         Err(RegisterError::NoHostName)
     } else {
-        Ok(name)
+        Ok(name.to_owned())
     }
 }
 

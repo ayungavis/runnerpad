@@ -7,6 +7,7 @@ mod lock;
 mod login;
 mod registration;
 mod service;
+mod user;
 
 pub use app::AppError;
 pub use checkout::current_repo;
@@ -17,3 +18,4 @@ pub use lock::{HomeLock, LockError};
 pub use login::{LoginError, github_token};
 pub use registration::RegisterError;
 pub use service::{ServiceError, SystemServices};
+pub use user::is_root;

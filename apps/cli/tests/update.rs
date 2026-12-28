@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
@@ -215,7 +215,7 @@ fn stops_while_another_command_is_changing_runners() {
 }
 
 #[test]
-fn explains_a_release_without_a_build_for_this_mac() {
+fn explains_a_release_without_a_build_for_this_machine() {
     let machine = Machine::new();
     machine.github(RELEASE, 200, r#"{"tag_name": "v2.339.1", "assets": []}"#);
     let outcome = machine.run(&["update"]);

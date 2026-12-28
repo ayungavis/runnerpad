@@ -8,12 +8,17 @@ pub const RELEASE: &str = "/repos/actions/runner/releases/latest";
 pub const DOWNLOAD: &str = "/download/app.tar.gz";
 
 pub fn build_name(version: &str) -> String {
-    let build = if cfg!(target_arch = "aarch64") {
-        "osx-arm64"
+    let system = if cfg!(target_os = "macos") {
+        "osx"
     } else {
-        "osx-x64"
+        "linux"
     };
-    format!("actions-runner-{build}-{version}.tar.gz")
+    let processor = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    format!("actions-runner-{system}-{processor}-{version}.tar.gz")
 }
 
 pub fn archive(files: &[(&str, &str)]) -> Vec<u8> {

@@ -47,12 +47,12 @@ pub fn run(
         "Waiting for GitHub to see {repo} online"
     )?;
     wait_until_online(&service::find(home, repo)?, github, timeout)?;
-    print_ready(repo, json)?;
+    print_ready(platform, repo, json)?;
     Ok(())
 }
 
-fn print_ready(repo: &RepoName, json: bool) -> io::Result<()> {
-    let runs_on = add::runs_on(repo);
+fn print_ready(platform: Platform, repo: &RepoName, json: bool) -> io::Result<()> {
+    let runs_on = add::runs_on(platform, repo);
     let mut stdout = io::stdout().lock();
     if json {
         let ready = Ready {

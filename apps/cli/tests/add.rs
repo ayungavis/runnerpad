@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
@@ -8,7 +8,20 @@ use std::{fs, path::PathBuf};
 use support::{Machine, outcome, release::publish_app};
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
+const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
 const REGISTERS: &str = r#"echo "$*" > arguments; echo '{"agentName": "mac-app"}' > .runner"#;
+
+fn host_name() -> String {
+    if cfg!(target_os = "macos") {
+        return "My-Mac".to_owned();
+    }
+    let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    name.trim().to_owned()
+}
 
 fn machine_with(config: &str) -> Machine {
     let machine = Machine::new();
@@ -30,14 +43,17 @@ fn registers_a_runner_in_its_own_copy_of_the_app() {
     assert!(
         outcome
             .stdout
-            .contains("runs-on: [self-hosted, macOS, app]")
+            .contains(&format!("runs-on: [self-hosted, {SYSTEM}, app]"))
     );
     assert!(outcome.stdout.contains("runnerpad start me/App"));
     let folder = machine.folder("me__App");
     assert_eq!(
         fs::read_to_string(folder.join("arguments")).unwrap().trim(),
-        "--unattended --url https://github.com/me/App --name My-Mac-app \
-         --labels app --work _work --replace"
+        format!(
+            "--unattended --url https://github.com/me/App --name {}-app \
+             --labels app --work _work --replace",
+            host_name()
+        )
     );
     assert_eq!(fs::read_to_string(folder.join("bin/tool")).unwrap(), "tool");
     assert_eq!(
@@ -217,7 +233,8 @@ fn shortens_a_name_that_is_too_long_for_github() {
         .split(' ')
         .skip_while(|word| *word != "--name")
         .nth(1);
-    assert_eq!(name.unwrap(), format!("My-Mac-{}", "a".repeat(57)));
+    let full_name = format!("{}-{}", host_name(), "a".repeat(100));
+    assert_eq!(name.unwrap(), &full_name[..64]);
 }
 
 #[test]
@@ -242,4 +259,30 @@ fn works_with_a_relative_runner_folder() {
     );
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
     assert!(machine.folder("me__App").join("arguments").is_file());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failure_on_linux_says_how_to_install_missing_libraries() {
+    let machine = machine_with("echo \"Libicu's dependencies is missing\"; exit 1");
+    let outcome = machine.run(&["add", "me/App"]);
+    assert_eq!(outcome.code, Some(1));
+    let script = machine
+        .home()
+        .join("dist/current/bin/installdependencies.sh");
+    let command = format!("sudo '{}'", script.display());
+    assert!(outcome.stderr.contains(&command), "{}", outcome.stderr);
+    assert!(outcome.stderr.contains("Fedora 45"), "{}", outcome.stderr);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn refuses_to_run_as_root() {
+    use std::os::unix::fs::MetadataExt;
+    let is_root = fs::metadata("/proc/self").unwrap().uid() == 0;
+    let machine = machine_with(REGISTERS);
+    let outcome = machine.run(&["add", "me/App"]);
+    assert_eq!(outcome.code, Some(i32::from(is_root)), "{}", outcome.stderr);
+    assert_eq!(outcome.stderr.contains("as root"), is_root);
+    assert_eq!(machine.folder("me__App").exists(), !is_root);
 }

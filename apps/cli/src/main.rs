@@ -129,7 +129,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { repo, local } => {
-            platform()?;
+            require_services()?;
             if *local {
                 remove::run_local(&runner_home()?, repo)?;
             } else {
@@ -137,19 +137,19 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             }
         }
         Command::Start(target) => {
-            platform()?;
+            require_services()?;
             service::start(&runner_home()?, &target.repo)?;
         }
         Command::Run(target) => {
-            platform()?;
+            require_services()?;
             match service::run(&runner_home()?, &target.repo)? {}
         }
         Command::Status(target) => {
-            platform()?;
+            require_services()?;
             service::status(&runner_home()?, &target.repo)?;
         }
         Command::Stop(target) => {
-            platform()?;
+            require_services()?;
             service::stop(&runner_home()?, &target.repo)?;
         }
         Command::Up {
@@ -158,6 +158,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             timeout,
             json,
         } => {
+            require_services()?;
             let platform = platform()?;
             let timeout = Duration::from_secs(*timeout);
             let repo = repo.clone().or_else(current_repo).ok_or(CliError::NoRepo)?;
@@ -184,6 +185,27 @@ fn platform() -> Result<Platform, CliError> {
         Ok(Platform::MacArm64)
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
         Ok(Platform::MacX64)
+    } else {
+        linux_experiment().ok_or(CliError::Unsupported)
+    }
+}
+
+fn linux_experiment() -> Option<Platform> {
+    let platform = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Platform::LinuxArm64
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Platform::LinuxX64
+    } else {
+        return None;
+    };
+    env::var("RUNNERPAD_EXPERIMENTAL")
+        .is_ok_and(|names| names.split(',').any(|name| name == "linux"))
+        .then_some(platform)
+}
+
+fn require_services() -> Result<(), CliError> {
+    if cfg!(target_os = "macos") {
+        Ok(())
     } else {
         Err(CliError::Unsupported)
     }

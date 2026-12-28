@@ -44,12 +44,7 @@ pub enum CliError {
     )]
     GitHub(#[from] GitHubError),
     #[error(transparent)]
-    #[diagnostic(
-        code(runnerpad::register),
-        help(
-            "fix the problem and run the same command again, or check your runners with: runnerpad doctor"
-        )
-    )]
+    #[diagnostic(code(runnerpad::register), help("{}", register_help(_0)))]
     Register(#[from] RegisterError),
     #[error("{0} is public, so a stranger's pull request could run code on this machine")]
     #[diagnostic(
@@ -105,6 +100,12 @@ pub enum CliError {
         help("check with: runnerpad doctor, or read the newest log in {}", logs.display())
     )]
     NotOnline { repo: RepoName, logs: PathBuf },
+    #[error("GitHub's runner app does not run as root")]
+    #[diagnostic(
+        code(runnerpad::root),
+        help("use a normal user without sudo; on a server, create a separate user for runners")
+    )]
+    Root,
     #[error("runnerpad does not support this system yet")]
     #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
     Unsupported,
@@ -114,4 +115,17 @@ pub enum CliError {
     #[error("could not write the output")]
     #[diagnostic(code(runnerpad::output))]
     Output(#[from] io::Error),
+}
+
+fn register_help(error: &RegisterError) -> String {
+    match error {
+        RegisterError::Refused { library_script } if cfg!(target_os = "linux") => format!(
+            "if it reports missing dependencies, run: sudo '{}' and try again; \
+             it does not work with OpenSSL 4 yet, which Fedora 45 uses",
+            library_script.display()
+        ),
+        _ => "fix the problem and run the same command again, \
+              or check your runners with: runnerpad doctor"
+            .to_owned(),
+    }
 }
