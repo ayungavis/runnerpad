@@ -12,6 +12,7 @@
 !/clippy.toml
 !/crates/
 !/deny.toml
+!/install.sh
 !/rust-toolchain.toml
 !/test/
 .DS_Store

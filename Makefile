@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build test test-bash test-rust test-service lint lint-bash lint-rust layers deny fmt fmt-check check clean
+.PHONY: help setup build package release test test-bash test-rust test-service lint lint-bash lint-rust layers deny fmt fmt-check check clean
 
-SCRIPTS := bin/runnerpad test/runnerpad_test.sh
+SCRIPTS := bin/runnerpad install.sh test/install_test.sh test/runnerpad_test.sh
+PACKAGE = runnerpad-$(shell rustc -vV | sed -n 's/^host: //p').tar.gz
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-13s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -13,10 +14,27 @@ setup: ## Install the development tools
 build: ## Build the release program into target/release
 	cargo build --release --locked
 
+package: build ## Pack the release program for this Mac into target/package
+	codesign --verify target/release/runnerpad
+	mkdir -p target/package
+	COPYFILE_DISABLE=1 tar czf target/package/$(PACKAGE) -C target/release runnerpad -C ../.. LICENSE
+	cd target/package && shasum -a 256 $(PACKAGE) > $(PACKAGE).sha256
+
+release: ## Publish a release: make release VERSION=1.2.3
+	@grep -qx 'version = "$(VERSION)"' Cargo.toml || { echo 'Set version = "$(VERSION)" in Cargo.toml first'; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "Commit your changes first"; exit 1; }
+	@git fetch --quiet origin main
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "Push main first"; exit 1; }
+	@test "$$(gh repo view --json visibility --jq .visibility)" = PUBLIC || { echo "Make the repo public first: the installer needs public downloads"; exit 1; }
+	@test "$$(gh run list --workflow check.yml --commit "$$(git rev-parse HEAD)" --status success --json databaseId --jq length)" != 0 || { echo "Wait for CI to pass on this commit first"; exit 1; }
+	git tag "v$(VERSION)"
+	git push origin "v$(VERSION)"
+
 test: test-bash test-rust ## Run every test against a fake GitHub
 
-test-bash: ## Test the Bash script
+test-bash: ## Test the Bash script and the installer
 	./test/runnerpad_test.sh
+	./test/install_test.sh
 
 test-rust: ## Test the Rust program
 	cargo test --workspace --locked
@@ -26,7 +44,7 @@ test-service: ## Test a real Mac service; only for CI machines
 
 lint: lint-bash lint-rust layers deny ## Run every linter
 
-lint-bash: ## Lint the Bash scripts
+lint-bash: ## Lint the shell scripts
 	shellcheck $(SCRIPTS)
 
 lint-rust: ## Lint the Rust code
