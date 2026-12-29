@@ -55,7 +55,23 @@ jobs:
         run: |
           sudo loginctl enable-linger "$USER"
           until XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user show-environment > /dev/null; do sleep 1; done
-      - run: make test-service
+      - run: make test-install test-service
         if: runner.os == 'Linux'
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Prepare for the self-contained package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add "$(uname -m)-unknown-linux-musl"
+      - run: make package-linux
+        if: runner.os == 'Linux'
+      - name: Try the packaged program
+        if: runner.os == 'Linux'
+        run: |
+          tar xzf target/package/*.tar.gz -C "$RUNNER_TEMP" runnerpad
+          "$RUNNER_TEMP/runnerpad" doctor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNERPAD_EXPERIMENTAL: linux

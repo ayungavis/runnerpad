@@ -15,8 +15,10 @@ new_case() {
   mkdir -p "$TOOLS" "$FAKE/home" "$FAKE/release"
   echo arm64 >"$FAKE/arch"
   echo 1 >"$FAKE/apple-silicon"
-  publish aarch64
-  publish x86_64
+  publish aarch64-apple-darwin
+  publish x86_64-apple-darwin
+  publish aarch64-unknown-linux-musl
+  publish x86_64-unknown-linux-musl
 
   cat >"$TOOLS/curl" <<'FAKE_CURL'
 #!/usr/bin/env bash
@@ -43,7 +45,7 @@ FAKE_SYSCTL
 }
 
 publish() {
-  local name="runnerpad-$1-apple-darwin.tar.gz" program="$FAKE/build/runnerpad"
+  local name="runnerpad-$1.tar.gz" program="$FAKE/build/runnerpad"
   mkdir -p "$FAKE/build"
   printf '#!/bin/sh\necho "runnerpad 9.9.9 %s"\n' "$1" >"$program"
   chmod +x "$program"
@@ -75,7 +77,7 @@ only_program_in() { [[ "$(ls -A "$1")" == "runnerpad" ]]; }
 
 new_case "apple silicon"
 install env
-check "installs the right build" installed aarch64
+check "installs the right build" installed aarch64-apple-darwin
 check "reports the version" prints "Installed runnerpad 9.9.9"
 check "explains PATH" prints "export PATH=\"$BIN:\$PATH\""
 check "leaves no temporary files" only_program_in "$BIN"
@@ -85,17 +87,17 @@ new_case "intel"
 echo x86_64 >"$FAKE/arch"
 echo 0 >"$FAKE/apple-silicon"
 install env
-check "installs the right build" installed x86_64
+check "installs the right build" installed x86_64-apple-darwin
 
 new_case "rosetta terminal"
 echo x86_64 >"$FAKE/arch"
 install env
-check "installs the native build" installed aarch64
+check "installs the native build" installed aarch64-apple-darwin
 
 new_case "chosen version and folder"
 BIN="$FAKE/tools of mine"
 install env RUNNERPAD_VERSION=1.2.3 RUNNERPAD_INSTALL_DIR="$BIN"
-check "installs there" installed aarch64
+check "installs there" installed aarch64-apple-darwin
 check "downloads that version" grep -q '/releases/download/v1.2.3/runnerpad-aarch64' "$FAKE/urls"
 
 new_case "already on PATH"
@@ -123,10 +125,38 @@ rm "$FAKE/release/"*
 install env
 check "is explained" fails_with "could not download"
 
-new_case "other systems"
+new_case "linux x64"
 echo Linux >"$FAKE/system"
+echo x86_64 >"$FAKE/arch"
+install env SHELL=/bin/bash
+check "installs the right build" installed x86_64-unknown-linux-musl
+check "names the bash settings file" prints ">> ~/.bashrc"
+
+new_case "linux arm64"
+echo Linux >"$FAKE/system"
+echo aarch64 >"$FAKE/arch"
+install env SHELL=/usr/bin/zsh
+check "installs the right build" installed aarch64-unknown-linux-musl
+check "names the zsh settings file" prints ">> ~/.zshrc"
+
+new_case "other shells"
+install env SHELL=/bin/dash
+check "names the common settings file" prints ">> ~/.profile"
+
+new_case "bash on a mac"
+install env SHELL=/bin/bash
+check "names the login settings file" prints ">> ~/.bash_profile"
+
+new_case "other processors"
+echo Linux >"$FAKE/system"
+echo armv7l >"$FAKE/arch"
 install env
-check "are refused" fails_with "only supports Macs"
+check "are refused" fails_with "armv7l"
+
+new_case "other systems"
+echo FreeBSD >"$FAKE/system"
+install env
+check "are refused" fails_with "only supports Mac and Linux"
 
 [[ $FAILURES -eq 0 ]] || {
   echo "$FAILURES failed"

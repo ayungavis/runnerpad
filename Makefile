@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build package release test test-install test-rust test-service lint lint-shell lint-rust layers deny fmt fmt-check check clean
+.PHONY: help setup build package package-linux release test test-install test-rust test-service lint lint-shell lint-rust layers deny fmt fmt-check check clean
 
 SCRIPTS := install.sh test/install_test.sh
+LINUX_TARGET = $(shell uname -m)-unknown-linux-musl
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "%-13s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -12,6 +13,13 @@ setup: ## Install the development tools
 
 build: ## Build the release program into target/release
 	cargo build --release --locked
+
+package-linux: ## Pack a self-contained Linux program for this processor (needs rustup and musl-tools)
+	cargo build --release --locked --target $(LINUX_TARGET)
+	file target/$(LINUX_TARGET)/release/runnerpad | grep -E 'static(ally|-pie) linked'
+	mkdir -p target/package
+	tar czf target/package/runnerpad-$(LINUX_TARGET).tar.gz -C target/$(LINUX_TARGET)/release runnerpad -C ../../.. LICENSE
+	cd target/package && shasum -a 256 runnerpad-$(LINUX_TARGET).tar.gz > runnerpad-$(LINUX_TARGET).tar.gz.sha256
 
 package: package-aarch64 package-x86_64 ## Pack the release program for both Mac types (needs rustup)
 

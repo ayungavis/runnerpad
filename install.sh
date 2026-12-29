@@ -9,12 +9,36 @@ fail() {
 }
 
 build_name() {
-  [ "$(uname -s)" = "Darwin" ] || fail "runnerpad only supports Macs for now"
-  if [ "$(uname -m)" = "arm64" ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
-    echo "runnerpad-aarch64-apple-darwin.tar.gz"
-  else
-    echo "runnerpad-x86_64-apple-darwin.tar.gz"
+  case "$(uname -s)" in
+    Darwin) system="apple-darwin" ;;
+    Linux) system="unknown-linux-musl" ;;
+    *) fail "runnerpad only supports Mac and Linux for now" ;;
+  esac
+  processor="$(uname -m)"
+  if [ "$system" = "apple-darwin" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
+    processor="arm64"
   fi
+  case "$processor" in
+    arm64 | aarch64) echo "runnerpad-aarch64-$system.tar.gz" ;;
+    x86_64) echo "runnerpad-x86_64-$system.tar.gz" ;;
+    *) fail "there is no build for this processor: $processor" ;;
+  esac
+}
+
+verify() {
+  if command -v shasum >/dev/null; then
+    shasum -a 256 -c "$1" >/dev/null 2>&1
+  else
+    sha256sum -c "$1" >/dev/null 2>&1
+  fi
+}
+
+shell_settings() {
+  case "${SHELL:-}" in
+    */zsh) echo ".zshrc" ;;
+    */bash) if [ "$(uname -s)" = "Darwin" ]; then echo ".bash_profile"; else echo ".bashrc"; fi ;;
+    *) echo ".profile" ;;
+  esac
 }
 
 download() {
@@ -34,10 +58,10 @@ main() {
   trap 'rm -rf "$temporary"' EXIT
   download "$source/$archive" "$temporary/$archive"
   download "$source/$archive.sha256" "$temporary/$archive.sha256"
-  (cd "$temporary" && shasum -a 256 -c "$archive.sha256" >/dev/null 2>&1) ||
+  (cd "$temporary" && verify "$archive.sha256") ||
     fail "the checksum of $archive does not match; try again"
   tar xzf "$temporary/$archive" -C "$temporary" runnerpad
-  version="$("$temporary/runnerpad" --version)" || fail "the downloaded program does not run on this Mac"
+  version="$("$temporary/runnerpad" --version)" || fail "the downloaded program does not run on this machine"
 
   mkdir -p "$bin"
   cp "$temporary/runnerpad" "$bin/.runnerpad.new"
@@ -47,7 +71,7 @@ main() {
   found="$(command -v runnerpad || true)"
   if [ -z "$found" ]; then
     echo "Add it to your PATH, then open a new terminal:"
-    echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/.zshrc"
+    echo "  echo 'export PATH=\"$bin:\$PATH\"' >> ~/$(shell_settings)"
   elif [ "$found" != "$bin/runnerpad" ]; then
     echo "Warning: your PATH finds another runnerpad first: $found"
   fi
