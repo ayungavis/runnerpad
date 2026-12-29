@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::{GitHubError, GitHubStatus, RunnerReport, ServiceState};
+use crate::{GitHubError, GitHubStatus, RepoName, RunnerReport, ServiceState};
 
 const LOW_SPACE_BYTES: u64 = 10_000_000_000;
 
@@ -103,41 +103,46 @@ pub fn check_sleep(power_settings: &str) -> Option<Check> {
 }
 
 #[must_use]
-pub fn check_visibility(report: &RunnerReport, is_private: bool) -> Option<Check> {
-    let repo = &report.runner.repo;
+pub fn check_visibility(repo: &RepoName, is_private: bool) -> Option<Check> {
     (!is_private).then(|| {
         Check::warn(
             format!(
                 "{repo} is public, so a stranger's pull request could run code on this machine"
             ),
-            format!("make {repo} private, or remove its runner"),
+            format!("make {repo} private, or remove its runners"),
         )
     })
 }
 
 #[must_use]
 pub fn check_runner(report: &RunnerReport) -> Check {
-    let repo = &report.runner.repo;
+    let runner = report.runner.title();
+    let arguments = report.runner.arguments();
+    let count = match report.runner.instance {
+        1 => String::new(),
+        instance => format!(" --count {instance}"),
+    };
     match (report.status, report.service, &report.error) {
-        (GitHubStatus::Online, ..) => Check::ok(format!("{repo} is online")),
+        (GitHubStatus::Online, ..) => Check::ok(format!("{runner} is online")),
         (_, _, Some(GitHubError::Unauthorized)) => Check::fail(
-            format!("GitHub rejected the login while reading {repo}"),
+            format!("GitHub rejected the login while reading {runner}"),
             "gh auth login, or replace GH_TOKEN if it is set",
         ),
         (GitHubStatus::NotRegistered | GitHubStatus::NotConfigured, ..) => Check::fail(
-            format!("{repo} is not registered on GitHub"),
+            format!("{runner} is not registered on GitHub"),
             format!(
-                "runnerpad remove {repo} --local (this deletes its checkouts), then: runnerpad up {repo}"
+                "runnerpad remove {arguments} --local (this deletes its checkouts), then: runnerpad up {}{count}",
+                report.runner.repo
             ),
         ),
         (GitHubStatus::Unknown, ..) => Check::fail(
-            format!("{repo} could not be read on GitHub"),
+            format!("{runner} could not be read on GitHub"),
             format!(
-                "check your connection and admin access; if the repo is gone: runnerpad remove {repo} --local"
+                "check your connection and admin access; if the repo is gone: runnerpad remove {arguments} --local"
             ),
         ),
         (GitHubStatus::Offline, ServiceState::Running, _) => Check::fail(
-            format!("{repo} is running but GitHub sees it offline"),
+            format!("{runner} is running but GitHub sees it offline"),
             format!(
                 "if this machine just woke up, wait two minutes and try again; \
                  otherwise check your connection, then the newest log in {}",
@@ -145,8 +150,11 @@ pub fn check_runner(report: &RunnerReport) -> Check {
             ),
         ),
         (GitHubStatus::Offline, service, _) => Check::fail(
-            format!("{repo} is offline and its service is {}", service.as_str()),
-            format!("runnerpad start {repo}"),
+            format!(
+                "{runner} is offline and its service is {}",
+                service.as_str()
+            ),
+            format!("runnerpad start {arguments}"),
         ),
     }
 }

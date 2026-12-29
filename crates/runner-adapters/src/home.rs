@@ -34,42 +34,72 @@ impl RunnerHome {
     }
 
     pub fn find(&self, repo: &RepoName) -> Result<Option<InstalledRunner>, StoreError> {
-        Ok(self
-            .installed()?
-            .into_iter()
-            .find(|runner| runner.repo.folder().eq_ignore_ascii_case(&repo.folder())))
+        Ok(self.installed()?.into_iter().find(|runner| {
+            runner.instance == 1 && runner.repo.folder().eq_ignore_ascii_case(&repo.folder())
+        }))
     }
 
     pub fn installed(&self) -> Result<Vec<InstalledRunner>, StoreError> {
-        let repos = self.0.join("repos");
-        let failed = |source| StoreError {
-            path: repos.clone(),
-            source,
-        };
-        let entries = match fs::read_dir(&repos) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(failed(error)),
-        };
+        let folders = folders(&self.0.join("repos"))?;
         let mut runners = Vec::new();
-        for entry in entries {
-            let folder = entry.map_err(failed)?.path();
-            let repo = folder
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| RepoName::from_folder(name).ok());
-            if let Some(repo) = repo.filter(|_| folder.is_dir()) {
-                runners.push(InstalledRunner {
-                    repo,
-                    agent_name: agent_name(&folder)?,
-                    service: service_name(&folder)?,
-                    folder,
-                });
+        for (name, folder) in &folders {
+            if let Some(instance) = extra_instance(name) {
+                for (name, folder) in self::folders(folder)? {
+                    runners.extend(read_runner(&name, folder, instance)?);
+                }
+            } else {
+                runners.extend(read_runner(name, folder.clone(), 1)?);
             }
         }
-        runners.sort_by(|a, b| a.repo.cmp(&b.repo));
+        runners.sort_by(|a, b| (&a.repo, a.instance).cmp(&(&b.repo, b.instance)));
         Ok(runners)
     }
+}
+
+fn folders(parent: &Path) -> Result<Vec<(String, PathBuf)>, StoreError> {
+    let failed = |source| StoreError {
+        path: parent.to_owned(),
+        source,
+    };
+    let entries = match fs::read_dir(parent) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(failed(error)),
+    };
+    let mut folders = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(failed)?;
+        if let Ok(name) = entry.file_name().into_string()
+            && entry.path().is_dir()
+        {
+            folders.push((name, entry.path()));
+        }
+    }
+    Ok(folders)
+}
+
+fn extra_instance(folder: &str) -> Option<u32> {
+    folder
+        .parse()
+        .ok()
+        .filter(|instance: &u32| *instance > 1 && instance.to_string() == folder)
+}
+
+fn read_runner(
+    name: &str,
+    folder: PathBuf,
+    instance: u32,
+) -> Result<Option<InstalledRunner>, StoreError> {
+    let Ok(repo) = RepoName::from_folder(name) else {
+        return Ok(None);
+    };
+    Ok(Some(InstalledRunner {
+        repo,
+        instance,
+        agent_name: agent_name(&folder)?,
+        service: service_name(&folder)?,
+        folder,
+    }))
 }
 
 fn agent_name(folder: &Path) -> Result<Option<String>, StoreError> {

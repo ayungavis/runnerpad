@@ -53,9 +53,28 @@ impl ServiceState {
 #[derive(Debug, Clone)]
 pub struct InstalledRunner {
     pub repo: RepoName,
+    pub instance: u32,
     pub folder: PathBuf,
     pub agent_name: Option<String>,
     pub service: Option<String>,
+}
+
+impl InstalledRunner {
+    #[must_use]
+    pub fn title(&self) -> String {
+        match self.instance {
+            1 => self.repo.to_string(),
+            instance => format!("{} #{instance}", self.repo),
+        }
+    }
+
+    #[must_use]
+    pub fn arguments(&self) -> String {
+        match self.instance {
+            1 => self.repo.to_string(),
+            instance => format!("{} --instance {instance}", self.repo),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -1,5 +1,7 @@
 use std::fmt;
 
+const MAX_RUNNER_NAME_LENGTH: usize = 64;
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RepoName {
     owner: String,
@@ -45,6 +47,19 @@ impl RepoName {
     #[must_use]
     pub fn label(&self) -> String {
         self.name.to_ascii_lowercase()
+    }
+
+    #[must_use]
+    pub fn runner_name(&self, host: &str, instance: u32) -> String {
+        let number = match instance {
+            1 => String::new(),
+            instance => format!("-{instance}"),
+        };
+        let name: String = format!("{host}-{}", self.label())
+            .chars()
+            .take(MAX_RUNNER_NAME_LENGTH - number.len())
+            .collect();
+        name + &number
     }
 
     fn new(owner: &str, name: &str) -> Result<Self, InvalidRepoName> {
@@ -147,6 +162,24 @@ mod tests {
     #[test]
     fn labels_jobs_with_the_lowercase_repo_name() {
         assert_eq!(RepoName::parse("Me/My-App").unwrap().label(), "my-app");
+    }
+
+    #[test]
+    fn numbers_only_the_extra_runners() {
+        let repo = RepoName::parse("me/App").unwrap();
+        assert_eq!(repo.runner_name("mac", 1), "mac-app");
+        assert_eq!(repo.runner_name("mac", 2), "mac-app-2");
+    }
+
+    #[test]
+    fn keeps_the_number_when_a_name_is_too_long() {
+        let repo = RepoName::parse("me/App").unwrap();
+        let host = "h".repeat(80);
+        assert_eq!(repo.runner_name(&host, 1), "h".repeat(64));
+        assert_eq!(
+            repo.runner_name(&host, 12),
+            format!("{}-12", "h".repeat(61))
+        );
     }
 
     proptest! {

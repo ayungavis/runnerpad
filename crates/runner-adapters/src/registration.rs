@@ -9,8 +9,6 @@ use secrecy::{ExposeSecret, SecretString};
 
 use crate::{RunnerHome, app::remove_folder};
 
-const MAX_NAME_LENGTH: usize = 64;
-
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
     #[error("the repo already has a runner in {0}")]
@@ -83,10 +81,7 @@ impl RunnerHome {
             path: folder.clone(),
             source,
         };
-        let name: String = format!("{}-{}", host_name()?, repo.label())
-            .chars()
-            .take(MAX_NAME_LENGTH)
-            .collect();
+        let name = repo.runner_name(&host_name()?, 1);
         remove_folder(&folder).map_err(failed)?;
         let registered = copy_folder(&self.path().join("dist/current"), &folder)
             .and_then(|()| configure(&folder, repo, &name, token));

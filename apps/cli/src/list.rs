@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use runner::{GitHub, GitHubStatus, RunnerReport, ServiceState, inspect};
+use runner::{GitHub, GitHubStatus, OncePerRepo, RunnerReport, ServiceState, inspect};
 use runner_adapters::{RunnerHome, SystemServices, folder_size};
 use serde::Serialize;
 
@@ -9,6 +9,9 @@ use crate::error::CliError;
 #[derive(Serialize)]
 struct Row {
     repo: String,
+    instance: u32,
+    #[serde(skip)]
+    title: String,
     name: String,
     status: GitHubStatus,
     busy: Option<bool>,
@@ -18,9 +21,10 @@ struct Row {
 }
 
 pub fn run(home: &RunnerHome, github: &impl GitHub, json: bool) -> Result<(), CliError> {
+    let github = OncePerRepo::new(github);
     let mut rows = Vec::new();
     for runner in home.installed()? {
-        rows.push(row(inspect(runner, github, &SystemServices))?);
+        rows.push(row(inspect(runner, &github, &SystemServices))?);
     }
     let mut stdout = io::stdout().lock();
     if json {
@@ -44,23 +48,25 @@ pub fn human_size(bytes: u64) -> String {
 }
 
 fn row(report: RunnerReport) -> io::Result<Row> {
-    let repo = report.runner.repo.to_string();
+    let title = report.runner.title();
     let mut stderr = io::stderr().lock();
     if let Some(error) = &report.error {
-        writeln!(stderr, "warning: {repo}: {error}")?;
+        writeln!(stderr, "warning: {title}: {error}")?;
     }
     let size_bytes = match folder_size(&report.runner.folder) {
         Ok(size) => Some(size),
         Err(error) => {
             writeln!(
                 stderr,
-                "warning: {repo}: could not measure its folder: {error}"
+                "warning: {title}: could not measure its folder: {error}"
             )?;
             None
         }
     };
     Ok(Row {
-        repo,
+        repo: report.runner.repo.to_string(),
+        instance: report.runner.instance,
+        title,
         name: report.runner.agent_name.unwrap_or_default(),
         status: report.status,
         busy: report.busy,
@@ -73,7 +79,7 @@ fn row(report: RunnerReport) -> io::Result<Row> {
 fn text(row: &Row) -> String {
     format!(
         "{:<40} {:<15} service: {:<14} {:>8}  [{}]",
-        row.repo,
+        row.title,
         row.status.as_str(),
         row.service.as_str(),
         row.size_bytes.map_or_else(|| "?".to_owned(), human_size),

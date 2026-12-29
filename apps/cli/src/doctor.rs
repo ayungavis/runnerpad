@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 
 use runner::{
-    Check, GitHub, Level, Platform, check_libraries, check_runner, check_sleep, check_space,
-    check_visibility, inspect,
+    Check, GitHub, Level, OncePerRepo, Platform, check_libraries, check_runner, check_sleep,
+    check_space, check_visibility, inspect,
 };
 use runner_adapters::{
     GitHubApi, RunnerHome, ServiceError, SystemServices, available_space, is_lingering,
@@ -102,13 +102,18 @@ fn check_disk(home: &RunnerHome) -> Check {
 }
 
 fn check_runners(home: &RunnerHome, github: &impl GitHub) -> Result<Vec<Check>, CliError> {
+    let github = OncePerRepo::new(github);
     let mut checks = Vec::new();
+    let mut previous = None;
     for runner in home.installed()? {
-        let report = inspect(runner, github, &SystemServices);
-        if let Ok(is_private) = github.is_private(&report.runner.repo) {
-            checks.extend(check_visibility(&report, is_private));
+        let repo = runner.repo.clone();
+        if previous.as_ref() != Some(&repo)
+            && let Ok(is_private) = github.is_private(&repo)
+        {
+            checks.extend(check_visibility(&repo, is_private));
         }
-        checks.push(check_runner(&report));
+        checks.push(check_runner(&inspect(runner, &github, &SystemServices)));
+        previous = Some(repo);
     }
     if checks.is_empty() {
         checks.push(Check::ok(

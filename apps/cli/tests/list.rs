@@ -57,6 +57,55 @@ fn shows_each_runner_with_its_github_state() {
 }
 
 #[test]
+fn shows_every_runner_of_a_repo() {
+    let machine = Machine::new();
+    machine.install("10/me__App", "mac-app-10");
+    machine.install("2/me__App", "mac-app-2");
+    machine.install("me__App", "mac-app");
+    machine.install("me__Other", "mac-other");
+    for ignored in [
+        "0/me__App",
+        "1/me__App",
+        "02/me__App",
+        "+3/me__App",
+        "2/3/me__App",
+    ] {
+        machine.install(ignored, "ignored");
+    }
+    fs::write(machine.folder("4"), "").unwrap();
+    let app = [
+        runner_entry("mac-app", "online"),
+        runner_entry("mac-app-2", "offline"),
+        runner_entry("mac-app-10", "online"),
+    ];
+    machine.github_repo("me/App", true, &app.join(","));
+    machine.github_repo("me/Other", true, "");
+
+    let runners = listed(&machine);
+    let summary: Vec<_> = runners
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| json!([r["repo"], r["instance"], r["name"], r["status"]]))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            json!(["me/App", 1, "mac-app", "online"]),
+            json!(["me/App", 2, "mac-app-2", "offline"]),
+            json!(["me/App", 10, "mac-app-10", "online"]),
+            json!(["me/Other", 1, "mac-other", "not_registered"]),
+        ]
+    );
+    assert_eq!(machine.requests(&runners_path("me/App", 1)), 1);
+
+    let outcome = machine.run(&["list"]);
+    let rows: Vec<_> = outcome.stdout.lines().collect();
+    assert!(rows[0].starts_with("me/App  "), "{}", outcome.stdout);
+    assert!(rows[1].starts_with("me/App #2  "), "{}", outcome.stdout);
+}
+
+#[test]
 fn finds_a_runner_beyond_the_first_page() {
     let machine = Machine::new();
     machine.install("me__App", "mac-app");

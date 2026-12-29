@@ -160,6 +160,35 @@ mod mac_sleep {
 }
 
 #[test]
+fn names_the_runner_that_needs_fixing() {
+    let machine = Machine::new();
+    machine.install("me__App", "mac-app");
+    machine.install("2/me__App", "mac-app-2");
+    machine.install("3/me__App", "mac-app-3");
+    let runners = [
+        runner_entry("mac-app", "online"),
+        runner_entry("mac-app-2", "offline"),
+    ];
+    machine.github_repo("me/App", false, &runners.join(","));
+    let outcome = machine.run(&["doctor"]);
+    assert!(outcome.stdout.contains("ok    me/App is online"));
+    assert_problem(
+        &outcome,
+        "me/App #2 is offline and its service is not_installed",
+        "runnerpad start me/App --instance 2",
+    );
+    assert_problem(
+        &outcome,
+        "me/App #3 is not registered on GitHub",
+        "runnerpad remove me/App --instance 3 --local (this deletes its checkouts), \
+         then: runnerpad up me/App --count 3",
+    );
+    assert_eq!(outcome.stdout.matches("me/App is public").count(), 1);
+    assert_eq!(machine.requests("/repos/me/App"), 1);
+    assert_eq!(machine.requests(&runners_path("me/App", 1)), 1);
+}
+
+#[test]
 fn reports_an_unreachable_repo() {
     let machine = Machine::new();
     machine.install("me__Gone", "mac-gone");
