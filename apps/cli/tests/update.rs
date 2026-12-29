@@ -210,7 +210,7 @@ fn stops_while_another_command_is_changing_runners() {
     );
     assert!(!dist(&machine).exists());
 
-    drop(lock);
+    lock.unlock().unwrap();
     assert_eq!(machine.run(&["update"]).code, Some(0));
 }
 
@@ -225,4 +225,18 @@ fn explains_a_release_without_a_build_for_this_machine() {
         "{}",
         outcome.stderr
     );
+}
+
+#[test]
+fn explains_a_runner_folder_it_cannot_write_to() {
+    let machine = Machine::new();
+    fs::write(machine.home(), "a file, not a folder").unwrap();
+    let outcome = machine.run(&["update"]);
+    assert_eq!(outcome.code, Some(1));
+    assert!(
+        outcome.stderr.contains("check that you can write to"),
+        "{}",
+        outcome.stderr
+    );
+    assert!(!outcome.stderr.contains("other command"));
 }

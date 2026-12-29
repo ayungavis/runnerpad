@@ -126,10 +126,10 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             let platform = platform()?;
             add::run(&runner_home()?, &github()?, platform, repo, *allow_public)?;
         }
-        Command::Doctor { json } => doctor::run(&runner_home()?, github(), *json)?,
+        Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { repo, local } => {
-            require_services()?;
+            platform()?;
             if *local {
                 remove::run_local(&runner_home()?, repo)?;
             } else {
@@ -158,7 +158,6 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             timeout,
             json,
         } => {
-            require_services()?;
             let platform = platform()?;
             let timeout = Duration::from_secs(*timeout);
             let repo = repo.clone().or_else(current_repo).ok_or(CliError::NoRepo)?;
@@ -206,14 +205,6 @@ fn linux_experiment() -> Option<Platform> {
     env::var("RUNNERPAD_EXPERIMENTAL")
         .is_ok_and(|names| names.split(',').any(|name| name == "linux"))
         .then_some(platform)
-}
-
-fn require_services() -> Result<(), CliError> {
-    if cfg!(target_os = "macos") {
-        Ok(())
-    } else {
-        Err(CliError::Unsupported)
-    }
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {

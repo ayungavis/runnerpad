@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use serde::Serialize;
 
 use crate::{GitHubError, GitHubStatus, RunnerReport, ServiceState};
@@ -57,6 +59,28 @@ pub fn check_space(available_bytes: u64) -> Check {
         Check::warn(
             format!("only {space}"),
             "free up space; see each runner's size with: runnerpad list",
+        )
+    }
+}
+
+#[must_use]
+pub fn check_libraries(installed: &str, library_script: &Path) -> Check {
+    let has = |name: &str| installed.contains(name);
+    let has_openssl = has("libssl.so.3") || has("libssl.so.1.1");
+    if has("libssl.so.4") && !has_openssl {
+        Check::fail(
+            "GitHub's runner app does not work with OpenSSL 4 yet",
+            "use a system with OpenSSL 3, such as Ubuntu, Debian or Fedora 44",
+        )
+    } else if has_openssl && has("libicuuc.so") {
+        Check::ok("system libraries found")
+    } else {
+        Check::fail(
+            "GitHub's runner app needs system libraries that are missing",
+            format!(
+                "runnerpad update, then: sudo '{}'",
+                library_script.display()
+            ),
         )
     }
 }

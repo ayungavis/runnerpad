@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
@@ -10,8 +10,8 @@ use std::{
 };
 
 use support::{
-    Machine, outcome, runner_entry, runners_path,
-    services::{SERVICE_SCRIPT, executable, fake_launchctl},
+    Machine, executable, outcome, runner_entry, runners_path,
+    services::{FakeServices, fake_services},
 };
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/remove-token";
@@ -30,14 +30,16 @@ fn machine() -> Machine {
     let folder = machine.install("me__App", "mac-app");
     let log = log(&machine);
     let log = log.display();
-    let service = SERVICE_SCRIPT.replace(">> calls", &format!(">> '{log}'"));
-    executable(&folder.join("svc.sh"), &service);
+    let fake = FakeServices {
+        log: log.to_string(),
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     executable(
         &folder.join("config.sh"),
         &format!("echo \"config $* $ACTIONS_RUNNER_INPUT_TOKEN\" >> '{log}'"),
     );
     fs::create_dir_all(folder.join("_work/App")).unwrap();
-    fake_launchctl(&machine);
     machine.github_repo("me/App", true, &runner_entry("mac-app", "online"));
     machine.github(TOKEN, 201, r#"{"token": "one-time-secret"}"#);
     machine
@@ -99,7 +101,12 @@ fn assert_kept(machine: &Machine) {
 #[test]
 fn deletes_nothing_when_the_service_does_not_stop() {
     let machine = with_running_service(machine());
-    executable(&machine.folder("me__App").join("svc.sh"), ":");
+    let fake = FakeServices {
+        stop: ":",
+        log: "/dev/null".to_owned(),
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     let outcome = machine.run(&["remove", "me/App"]);
     assert_eq!(outcome.code, Some(1));
     assert!(

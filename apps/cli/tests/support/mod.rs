@@ -15,7 +15,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
 };
@@ -59,12 +59,15 @@ impl Machine {
                 respond(&stream.unwrap(), &served, &log);
             }
         });
-        Self {
+        let machine = Self {
             root,
             api_url,
             responses,
             requested,
-        }
+        };
+        #[cfg(target_os = "linux")]
+        services::healthy_linux(&machine);
+        machine
     }
 
     pub fn requests(&self, path: &str) -> usize {
@@ -93,12 +96,12 @@ impl Machine {
 
     #[cfg(unix)]
     pub fn install_app(&self, config: &str) {
-        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::os::unix::fs::symlink;
         let app = self.home().join("dist/2.339.1");
         fs::create_dir_all(app.join("bin")).unwrap();
-        fs::write(app.join("config.sh"), format!("#!/bin/sh\n{config}\n")).unwrap();
-        fs::set_permissions(app.join("config.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        executable(&app.join("config.sh"), config);
         fs::write(app.join("bin/tool"), "tool").unwrap();
+        fs::write(app.join("bin/runsvc.sh"), "").unwrap();
         symlink("tool", app.join("bin/link")).unwrap();
         symlink("2.339.1", self.home().join("dist/current")).unwrap();
     }
@@ -168,10 +171,7 @@ impl Machine {
 
     #[cfg(unix)]
     pub fn tool(&self, name: &str, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let path = self.tools().join(name);
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        executable(&self.tools().join(name), script);
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -197,8 +197,27 @@ impl Machine {
     }
 }
 
+static STARTING_OR_WRITING_PROGRAMS: Mutex<()> = Mutex::new(());
+
+pub fn start(command: &mut Command) -> Child {
+    let _guard = STARTING_OR_WRITING_PROGRAMS.lock();
+    command.spawn().unwrap()
+}
+
+#[cfg(unix)]
+pub fn executable(path: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = STARTING_OR_WRITING_PROGRAMS.lock();
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 pub fn outcome(command: &mut Command) -> Outcome {
-    let output = command.output().unwrap();
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = start(command).wait_with_output().unwrap();
     Outcome {
         code: output.status.code(),
         stdout: String::from_utf8(output.stdout).unwrap(),

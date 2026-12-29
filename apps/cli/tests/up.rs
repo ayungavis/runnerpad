@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
@@ -11,16 +11,22 @@ use std::{
 
 use support::{
     Machine, runner_entry, runners_body, runners_path,
-    services::{SERVICE_SCRIPT, calls, executable, fake_launchctl},
+    services::{FakeServices, calls, fake_services_in},
+    start,
 };
 
+const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
 const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
 
 fn machine() -> Machine {
     let machine = Machine::new();
     machine.install_app(r#"echo "$*" >> registrations; echo '{"agentName": "mac-app"}' > .runner"#);
-    executable(&machine.home().join("dist/2.339.1/svc.sh"), SERVICE_SCRIPT);
-    fake_launchctl(&machine);
+    let app = machine.home().join("dist/2.339.1");
+    fake_services_in(&machine, &FakeServices::default(), &app);
     machine.tool("scutil", "echo My-Mac");
     machine.github_repo("me/App", true, &runner_entry("mac-app", "online"));
     machine.github(TOKEN, 201, r#"{"token": "one-time-secret"}"#);
@@ -36,7 +42,7 @@ fn adds_starts_and_reports_a_new_runner() {
     assert_eq!(calls(&machine), ["install", "start"]);
     assert_eq!(
         outcome.stdout,
-        "Online. In me/App's workflow use:  runs-on: [self-hosted, macOS, app]\n"
+        format!("Online. In me/App's workflow use:  runs-on: [self-hosted, {SYSTEM}, app]\n")
     );
 }
 
@@ -203,7 +209,7 @@ fn prints_only_json_for_agents() {
     let expected = serde_json::json!({
         "repo": "me/App",
         "status": "online",
-        "runs_on": ["self-hosted", "macOS", "app"],
+        "runs_on": ["self-hosted", SYSTEM, "app"],
     });
     assert_eq!(result, expected);
 }
@@ -227,11 +233,11 @@ fn stops_while_another_command_is_changing_runners() {
 fn does_not_block_other_commands_while_waiting() {
     let machine = machine();
     machine.github_repo("me/App", true, &runner_entry("mac-app", "offline"));
-    let mut waiting = machine
-        .command(&["up", "me/App", "--timeout", "60"])
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut waiting = start(
+        machine
+            .command(&["up", "me/App", "--timeout", "60"])
+            .stderr(Stdio::piped()),
+    );
     let is_waiting = BufReader::new(waiting.stderr.take().unwrap())
         .lines()
         .map_while(Result::ok)

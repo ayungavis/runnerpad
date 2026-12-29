@@ -62,6 +62,18 @@ pub fn stop(runner: &InstalledRunner) -> Result<(), ServiceError> {
     run("stop", &["reset-failed", service])
 }
 
+pub fn uninstall(runner: &InstalledRunner) -> Result<(), ServiceError> {
+    let service = name(runner)?;
+    let file = units()
+        .map_err(|source| ServiceError::NoFile { source })?
+        .join(service);
+    if file.exists() {
+        run("uninstall", &["disable", service])?;
+        fs::remove_file(file).map_err(|source| ServiceError::NoFile { source })?;
+    }
+    run("uninstall", &["daemon-reload"])
+}
+
 fn name(runner: &InstalledRunner) -> Result<&str, ServiceError> {
     runner.service.as_deref().ok_or(ServiceError::NotRegistered)
 }
@@ -114,7 +126,8 @@ fn run(action: &'static str, arguments: &[&str]) -> Result<(), ServiceError> {
     }
 }
 
-fn is_reachable() -> bool {
+#[must_use]
+pub fn is_reachable() -> bool {
     systemctl()
         .arg("show-environment")
         .output()
@@ -142,10 +155,19 @@ pub fn keep_after_logout() -> bool {
     }
 }
 
-fn is_lingering() -> bool {
+#[must_use]
+pub fn is_lingering() -> bool {
     let Some(user) = user_id() else { return false };
     Command::new("loginctl")
         .args(["show-user", &user.to_string(), "--property=Linger"])
         .output()
         .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("Linger=yes"))
+}
+
+#[must_use]
+pub fn shared_libraries() -> Option<String> {
+    ["ldconfig", "/sbin/ldconfig"].iter().find_map(|program| {
+        let output = Command::new(program).arg("-p").output().ok()?;
+        Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    })
 }

@@ -164,17 +164,18 @@ fn controls_a_real_service() {
 
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
-    if cfg!(target_os = "macos") {
-        remove(&runner);
-    }
-}
-
-fn remove(runner: &RealRunner) {
     let service = service_file(&runner.folder());
     runner.succeeds(&["remove", "me/App", "--local"]);
     assert!(!service.exists());
     assert!(!runner.folder().exists());
-    let label = service_name(&service);
-    let listed = Command::new("launchctl").args(["list", &label]).output();
-    assert!(!listed.unwrap().status.success());
+    assert!(!is_known(&service_name(&service)));
+}
+
+fn is_known(service: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        let listed = Command::new("launchctl").args(["list", service]).output();
+        listed.unwrap().status.success()
+    } else {
+        systemctl(&["cat", service])
+    }
 }

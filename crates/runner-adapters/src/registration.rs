@@ -28,6 +28,11 @@ pub enum RegisterError {
 }
 
 impl RunnerHome {
+    #[must_use]
+    pub fn library_script(&self) -> PathBuf {
+        self.path().join("dist/current/bin/installdependencies.sh")
+    }
+
     pub fn check_unused(&self, repo: &RepoName) -> Result<(), RegisterError> {
         let folder = self.path().join("repos").join(repo.folder());
         let is_used = [".runner", ".credentials", ".service", "_work"]
@@ -63,10 +68,12 @@ impl RunnerHome {
     }
 
     pub fn delete(&self, runner: &InstalledRunner) -> Result<(), RegisterError> {
-        remove_folder(&runner.folder).map_err(|source| RegisterError::NotDeleted {
-            path: runner.folder.clone(),
-            source,
-        })
+        remove_file(&runner.folder.join(".runner"))
+            .and_then(|()| remove_folder(&runner.folder))
+            .map_err(|source| RegisterError::NotDeleted {
+                path: runner.folder.clone(),
+                source,
+            })
     }
 
     pub fn register(&self, repo: &RepoName, token: &SecretString) -> Result<(), RegisterError> {
@@ -89,7 +96,7 @@ impl RunnerHome {
         remove_folder(&folder).map_err(failed)?;
         registered.map_err(failed)?;
         Err(RegisterError::Refused {
-            library_script: self.path().join("dist/current/bin/installdependencies.sh"),
+            library_script: self.library_script(),
         })
     }
 }
@@ -131,6 +138,13 @@ fn host_name() -> Result<String, RegisterError> {
         Err(RegisterError::NoHostName)
     } else {
         Ok(name.to_owned())
+    }
+}
+
+fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 

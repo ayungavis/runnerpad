@@ -1,21 +1,6 @@
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, path::Path};
 
-use super::Machine;
-
-pub const SERVICE_SCRIPT: &str = r#"
-echo "$1" >> calls
-case "$1" in
-  install) echo "/agents/actions.runner.me-App.mac-app.plist" > .service ;;
-  start) : > loaded; : > running ;;
-  stop) /bin/rm -f loaded running ;;
-  uninstall) /bin/rm -f .service ;;
-esac
-echo "service script: $1""#;
-
-pub fn executable(path: &Path, script: &str) {
-    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
+use super::{Machine, executable};
 
 pub fn fake_launchctl(machine: &Machine) {
     let folder = machine.folder("me__App");
@@ -42,6 +27,7 @@ pub struct FakeServices {
     pub install: &'static str,
     pub start: &'static str,
     pub stop: &'static str,
+    pub log: String,
 }
 
 impl Default for FakeServices {
@@ -50,27 +36,33 @@ impl Default for FakeServices {
             install: ":",
             start: ": > loaded; : > running",
             stop: "/bin/rm -f loaded running",
+            log: "calls".to_owned(),
         }
     }
 }
 
 pub fn fake_services(machine: &Machine, fake: &FakeServices) {
+    fake_services_in(machine, fake, &machine.folder("me__App"));
+}
+
+pub fn fake_services_in(machine: &Machine, fake: &FakeServices, app: &Path) {
     if cfg!(target_os = "linux") {
         fake_systemd(machine, fake);
-    } else {
-        let script = format!(
-            "echo \"$1\" >> calls\n\
-             case \"$1\" in\n\
-             install) {}; echo /agents/actions.runner.me-App.mac-app.plist > .service ;;\n\
-             start) {} ;;\n\
-             stop) {} ;;\n\
-             esac\n\
-             echo \"service script: $1\"",
-            fake.install, fake.start, fake.stop
-        );
-        executable(&machine.folder("me__App").join("svc.sh"), &script);
-        fake_launchctl(machine);
+        return;
     }
+    let script = format!(
+        "echo \"$1\" >> '{}'\n\
+         case \"$1\" in\n\
+         install) {}; echo /agents/actions.runner.me-App.mac-app.plist > .service ;;\n\
+         start) {} ;;\n\
+         stop) {} ;;\n\
+         uninstall) /bin/rm -f .service ;;\n\
+         esac\n\
+         echo \"service script: $1\"",
+        fake.log, fake.install, fake.start, fake.stop
+    );
+    executable(&app.join("svc.sh"), &script);
+    fake_launchctl(machine);
 }
 
 fn fake_systemd(machine: &Machine, fake: &FakeServices) {
@@ -86,16 +78,31 @@ fn fake_systemd(machine: &Machine, fake: &FakeServices) {
            if [ -e running ]; then echo ActiveState=active\n\
            elif [ -e loaded ]; then echo ActiveState=failed\n\
            else echo ActiveState=inactive; fi ;;\n\
-         enable) echo install >> calls; {}; echo 'service script: install' ;;\n\
-         start) echo start >> calls; [ -e \"$unit\" ] || exit 5; {} ;;\n\
-         stop) echo stop >> calls; [ ! -e running ] || {{\n{}\n}} ;;\n\
+         enable) echo install >> '{log}'; {}; echo 'service script: install' ;;\n\
+         start) echo start >> '{log}'; [ -e \"$unit\" ] || exit 5; {} ;;\n\
+         stop) echo stop >> '{log}'; [ ! -e running ] || {{\n{}\n}} ;;\n\
          reset-failed) [ -e running ] || /bin/rm -f loaded ;;\n\
+         disable) echo uninstall >> '{log}'; [ -e \"$unit\" ] || exit 1 ;;\n\
          esac",
         machine.folder("me__App").display(),
         fake.install,
         fake.start,
-        fake.stop
+        fake.stop,
+        log = fake.log
     );
     machine.tool("systemctl", &script);
     machine.tool("loginctl", "echo Linger=yes");
+}
+
+#[cfg(target_os = "linux")]
+pub fn healthy_linux(machine: &Machine) {
+    machine.tool(
+        "systemctl",
+        "echo LoadState=not-found; echo ActiveState=inactive",
+    );
+    machine.tool("loginctl", "echo Linger=yes");
+    machine.tool(
+        "ldconfig",
+        "echo '\tlibicuuc.so.74 => /lib/x'; echo '\tlibssl.so.3 => /lib/y'",
+    );
 }

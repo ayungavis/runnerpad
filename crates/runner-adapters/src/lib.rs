@@ -19,4 +19,5 @@ pub use lock::{HomeLock, LockError};
 pub use login::{LoginError, github_token};
 pub use registration::RegisterError;
 pub use service::{ServiceError, SystemServices};
+pub use systemd::{is_lingering, is_reachable as is_systemd_reachable, shared_libraries};
 pub use user::is_root;

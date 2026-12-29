@@ -6,6 +6,11 @@ use runner_adapters::{
     AppError, InvalidApiUrl, LockError, LoginError, RegisterError, ServiceError, StoreError,
 };
 
+pub const LINGER_COMMAND: &str = "sudo loginctl enable-linger $(whoami)";
+pub const ROOT_HELP: &str =
+    "use a normal user without sudo; on a server, create a separate user for runners";
+pub const SYSTEMD_HELP: &str = "log in as this user over SSH or at the console, then try again; \
+     in a container, use: runnerpad run OWNER/REPO";
 pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or set GH_TOKEN";
 
 #[derive(Debug, thiserror::Error, Diagnostic)]
@@ -32,10 +37,7 @@ pub enum CliError {
     )]
     App(#[from] AppError),
     #[error(transparent)]
-    #[diagnostic(
-        code(runnerpad::lock),
-        help("wait for the other command to finish, then try again")
-    )]
+    #[diagnostic(code(runnerpad::lock), help("{}", lock_help(_0)))]
     Lock(#[from] LockError),
     #[error(transparent)]
     #[diagnostic(
@@ -98,10 +100,7 @@ pub enum CliError {
     )]
     NotOnline { repo: RepoName, logs: PathBuf },
     #[error("GitHub's runner app does not run as root")]
-    #[diagnostic(
-        code(runnerpad::root),
-        help("use a normal user without sudo; on a server, create a separate user for runners")
-    )]
+    #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,
     #[error("runnerpad does not support this system yet")]
     #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
@@ -129,10 +128,16 @@ fn register_help(error: &RegisterError) -> String {
 
 fn service_help(error: &ServiceError) -> &'static str {
     match error {
-        ServiceError::NoSystemd => {
-            "log in as this user over SSH or at the console, then try again; \
-             in a container, use: runnerpad run OWNER/REPO"
-        }
+        ServiceError::NoSystemd => SYSTEMD_HELP,
         _ => "read the messages above, then check with: runnerpad doctor",
+    }
+}
+
+fn lock_help(error: &LockError) -> &'static str {
+    match error {
+        LockError::Busy => "wait for the other command to finish, then try again",
+        LockError::Failed(_) => {
+            "check that you can write to RUNNERPAD_HOME, or to ~/.runnerpad if it is not set"
+        }
     }
 }

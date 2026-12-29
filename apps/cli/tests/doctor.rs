@@ -3,7 +3,7 @@ mod support;
 use serde_json::Value;
 use support::{Machine, Outcome, outcome, runner_entry, runners_path};
 
-const SUPPORTED: bool = cfg!(target_os = "macos");
+const SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
 fn assert_healthy(outcome: &Outcome) {
     if SUPPORTED {
@@ -37,7 +37,7 @@ fn assert_problem(outcome: &Outcome, message: &str, fix: &str) {
 fn passes_without_runners() {
     let outcome = Machine::new().run(&["doctor"]);
     assert_healthy(&outcome);
-    assert_eq!(outcome.stdout.contains("ok    supported Mac"), SUPPORTED);
+    assert_eq!(outcome.stdout.contains("ok    supported "), SUPPORTED);
     assert!(outcome.stdout.contains("no runners yet"));
     assert!(outcome.stdout.contains(" GB of disk space free"));
 }
@@ -171,4 +171,104 @@ fn tells_a_logged_out_github_cli_from_a_missing_one() {
         "GitHub CLI is not logged in",
         "install the GitHub CLI",
     );
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+
+    fn doctor(prepare: impl Fn(&Machine)) -> Outcome {
+        let machine = Machine::new();
+        machine.install("me__App", "mac-app");
+        machine.github_repo("me/App", true, &runner_entry("mac-app", "online"));
+        prepare(&machine);
+        machine.run(&["doctor"])
+    }
+
+    #[test]
+    fn confirms_a_healthy_system() {
+        let outcome = doctor(|_| ());
+        assert_eq!(outcome.code, Some(0), "{}", outcome.stdout);
+        assert!(outcome.stdout.contains("ok    supported Linux system"));
+        assert!(outcome.stdout.contains("ok    systemd is available"));
+        assert!(outcome.stdout.contains("ok    system libraries found"));
+        assert!(!outcome.stdout.contains("log out"), "{}", outcome.stdout);
+    }
+
+    #[test]
+    fn is_unsupported_outside_the_experiment() {
+        let machine = Machine::new();
+        let mut command = machine.command(&["doctor"]);
+        let outcome = outcome(command.env_remove("RUNNERPAD_EXPERIMENTAL"));
+        assert_problem(&outcome, "this system is not supported yet", "use a Mac");
+    }
+
+    #[test]
+    fn reports_a_session_without_systemd() {
+        assert_problem(
+            &doctor(|machine| machine.tool("systemctl", "exit 1")),
+            "this session cannot reach systemd, which keeps the runner going",
+            "log in as this user over SSH",
+        );
+    }
+
+    #[test]
+    fn warns_when_runners_stop_at_logout() {
+        let outcome = doctor(|machine| machine.tool("loginctl", "echo Linger=no"));
+        assert_eq!(outcome.code, Some(0), "{}", outcome.stdout);
+        assert!(
+            outcome
+                .stdout
+                .contains("warn  runners stop when you log out")
+        );
+        assert!(
+            outcome
+                .stdout
+                .contains("fix: sudo loginctl enable-linger $(whoami)")
+        );
+    }
+
+    #[test]
+    fn never_changes_linger_itself() {
+        let machine = Machine::new();
+        machine.install("me__App", "mac-app");
+        let script = "[ \"$1\" = show-user ] && echo Linger=no || : > \"$HOME/changed\"";
+        machine.tool("loginctl", script);
+        std::fs::create_dir_all(machine.user_home()).unwrap();
+        machine.run(&["doctor"]);
+        assert!(!machine.user_home().join("changed").exists());
+    }
+
+    #[test]
+    fn says_nothing_about_logout_without_runners() {
+        let machine = Machine::new();
+        machine.tool("loginctl", "echo Linger=no");
+        let outcome = machine.run(&["doctor"]);
+        assert!(!outcome.stdout.contains("log out"), "{}", outcome.stdout);
+    }
+
+    #[test]
+    fn reports_missing_libraries() {
+        let machine = Machine::new();
+        machine.tool("ldconfig", "echo 'libssl.so.3 => /lib/y'");
+        let script = machine
+            .home()
+            .join("dist/current/bin/installdependencies.sh");
+        assert_problem(
+            &machine.run(&["doctor"]),
+            "GitHub's runner app needs system libraries that are missing",
+            &format!("runnerpad update, then: sudo '{}'", script.display()),
+        );
+    }
+
+    #[test]
+    fn reports_an_openssl_that_github_does_not_support() {
+        let machine = Machine::new();
+        machine.tool("ldconfig", "echo 'libicuuc.so.78 libssl.so.4'");
+        assert_problem(
+            &machine.run(&["doctor"]),
+            "GitHub's runner app does not work with OpenSSL 4 yet",
+            "use a system with OpenSSL 3",
+        );
+    }
 }

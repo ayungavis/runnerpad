@@ -11,8 +11,9 @@ use std::{
 };
 
 use support::{
-    Machine, Outcome, outcome,
-    services::{FakeServices, calls, executable, fake_services},
+    Machine, Outcome, executable, outcome,
+    services::{FakeServices, calls, fake_services},
+    start,
 };
 
 fn write_script(machine: &Machine, name: &str, script: &str) {
@@ -242,7 +243,7 @@ fn run_lets_the_runner_finish_when_interrupted() {
         "trap 'exit 5' TERM\n: > ready\nwhile :; do /bin/sleep 0.1; done",
     );
     let folder = machine.folder("me__App");
-    let mut child = machine.command(&["run", "me/App"]).spawn().unwrap();
+    let mut child = start(&mut machine.command(&["run", "me/App"]));
     let is_ready = within_a_minute(|| folder.join("ready").exists());
     let signal = Command::new("/bin/kill")
         .args(["-TERM", &child.id().to_string()])

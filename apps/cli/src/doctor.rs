@@ -1,10 +1,16 @@
 use std::io::{self, Write};
 
-use runner::{Check, GitHub, Level, check_runner, check_space, check_visibility, inspect};
-use runner_adapters::{GitHubApi, RunnerHome, SystemServices, available_space};
+use runner::{
+    Check, GitHub, Level, Platform, check_libraries, check_runner, check_space, check_visibility,
+    inspect,
+};
+use runner_adapters::{
+    GitHubApi, RunnerHome, ServiceError, SystemServices, available_space, is_lingering,
+    is_systemd_reachable, shared_libraries,
+};
 use serde::Serialize;
 
-use crate::error::{CliError, LOGIN_HELP};
+use crate::error::{CliError, LINGER_COMMAND, LOGIN_HELP, ROOT_HELP, SYSTEMD_HELP};
 
 #[derive(Serialize)]
 struct Diagnosis {
@@ -15,9 +21,14 @@ struct Diagnosis {
 pub fn run(
     home: &RunnerHome,
     github: Result<GitHubApi, CliError>,
+    platform: &Result<Platform, CliError>,
     json: bool,
 ) -> Result<(), CliError> {
-    let mut checks = vec![check_platform(), check_disk(home)];
+    let is_linux = matches!(platform, Ok(Platform::LinuxArm64 | Platform::LinuxX64));
+    let mut checks = vec![check_platform(platform), check_disk(home)];
+    if is_linux {
+        checks.extend(check_linux(home)?);
+    }
     match github {
         Ok(github) => {
             checks.push(Check::ok("GitHub login found"));
@@ -38,15 +49,35 @@ pub fn run(
     }
 }
 
-fn check_platform() -> Check {
-    if cfg!(target_os = "macos") {
-        Check::ok("supported Mac")
-    } else {
-        Check::fail(
+fn check_platform(platform: &Result<Platform, CliError>) -> Check {
+    match platform {
+        Ok(Platform::MacArm64 | Platform::MacX64) => Check::ok("supported Mac"),
+        Ok(Platform::LinuxArm64 | Platform::LinuxX64) => Check::ok("supported Linux system"),
+        Err(CliError::Root) => Check::fail(CliError::Root.to_string(), ROOT_HELP),
+        Err(_) => Check::fail(
             "this system is not supported yet",
             "use a Mac; Linux and Windows are planned",
-        )
+        ),
     }
+}
+
+fn check_linux(home: &RunnerHome) -> Result<Vec<Check>, CliError> {
+    let mut checks = Vec::new();
+    if let Some(installed) = shared_libraries() {
+        checks.push(check_libraries(&installed, &home.library_script()));
+    }
+    if !is_systemd_reachable() {
+        checks.push(Check::fail(
+            ServiceError::NoSystemd.to_string(),
+            SYSTEMD_HELP,
+        ));
+        return Ok(checks);
+    }
+    checks.push(Check::ok("systemd is available"));
+    if !is_lingering() && !home.installed()?.is_empty() {
+        checks.push(Check::warn("runners stop when you log out", LINGER_COMMAND));
+    }
+    Ok(checks)
 }
 
 fn check_disk(home: &RunnerHome) -> Check {

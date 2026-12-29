@@ -6,8 +6,8 @@ mod support;
 use std::fs;
 
 use support::{
-    Machine,
-    services::{FakeServices, calls, executable, fake_services},
+    Machine, executable,
+    services::{FakeServices, calls, fake_services},
 };
 
 const UNIT: &str = "actions.runner.me-App.mac-app.service";
@@ -135,4 +135,41 @@ fn an_unregistered_runner_cannot_start() {
         "{}",
         outcome.stderr
     );
+}
+
+#[test]
+fn remove_leaves_no_service_file_behind() {
+    let machine = machine_with_runner();
+    machine.run(&["start", "me/App"]);
+    let outcome = machine.run(&["remove", "me/App", "--local"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert!(!machine.units().join(UNIT).exists());
+    assert!(!machine.folder("me__App").exists());
+}
+
+#[test]
+fn remove_works_when_the_unit_file_was_deleted() {
+    let machine = machine_with_runner();
+    machine.run(&["start", "me/App"]);
+    machine.run(&["stop", "me/App"]);
+    fs::remove_file(machine.units().join(UNIT)).unwrap();
+    let outcome = machine.run(&["remove", "me/App", "--local"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert!(!machine.folder("me__App").exists());
+}
+
+#[test]
+fn remove_keeps_everything_when_systemd_cannot_be_reached() {
+    let machine = machine_with_runner();
+    machine.run(&["start", "me/App"]);
+    machine.tool("systemctl", "exit 1");
+    let outcome = machine.run(&["remove", "me/App", "--local"]);
+    assert_eq!(outcome.code, Some(1));
+    assert!(
+        outcome.stderr.contains("cannot reach systemd"),
+        "{}",
+        outcome.stderr
+    );
+    assert!(machine.units().join(UNIT).is_file());
+    assert!(machine.folder("me__App").join(".runner").is_file());
 }

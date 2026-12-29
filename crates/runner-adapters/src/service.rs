@@ -75,7 +75,11 @@ impl SystemServices {
     }
 
     pub fn uninstall(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
-        run_script(runner, "uninstall")
+        if cfg!(target_os = "linux") {
+            systemd::uninstall(runner)
+        } else {
+            run_script(runner, "uninstall")
+        }
     }
 }
 
