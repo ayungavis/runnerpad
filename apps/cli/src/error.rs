@@ -113,12 +113,24 @@ pub enum CliError {
         help("check with: runnerpad doctor, or read the newest log in {}", logs.display())
     )]
     NotOnline { runner: String, logs: PathBuf },
-    #[error("--count is not ready yet")]
+    #[error("could not clean {path}: {source}")]
+    #[diagnostic(code(runnerpad::clean))]
+    Clean { path: PathBuf, source: io::Error },
+    #[error("runners not cleaned: {0}")]
+    #[diagnostic(
+        code(runnerpad::not_cleaned),
+        help(
+            "read the warnings above; files that a container made may need sudo to delete, \
+             then check with: runnerpad doctor"
+        )
+    )]
+    NotCleaned(usize),
+    #[error("{0} is not ready yet")]
     #[diagnostic(
         code(runnerpad::experimental),
         help("to try it, set RUNNERPAD_EXPERIMENTAL=scaling")
     )]
-    Experimental,
+    Experimental(&'static str),
     #[error("GitHub's runner app does not run as root")]
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,

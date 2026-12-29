@@ -7,6 +7,8 @@
 #[cfg(unix)]
 pub mod release;
 #[cfg(unix)]
+pub mod scaling;
+#[cfg(unix)]
 pub mod services;
 
 use std::{

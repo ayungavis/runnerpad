@@ -1,4 +1,5 @@
 mod add;
+mod clean;
 mod doctor;
 mod error;
 mod list;
@@ -40,6 +41,24 @@ enum Command {
             help = "Accept that strangers' pull requests could run code on this machine"
         )]
         allow_public: bool,
+    },
+    #[command(
+        hide = true,
+        about = "Delete the checkouts and build files of idle runners"
+    )]
+    Clean {
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        repo: Option<RepoName>,
+        #[arg(
+            long,
+            value_name = "NUMBER",
+            requires = "repo",
+            value_parser = clap::value_parser!(u32).range(1..),
+            help = "Choose one runner of a repo that has several"
+        )]
+        instance: Option<u32>,
+        #[arg(long, help = "Only show how much space it would free")]
+        dry_run: bool,
     },
     #[command(about = "Check this machine and every runner, and print how to fix problems")]
     Doctor {
@@ -150,6 +169,21 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             let platform = platform()?;
             add::run(&runner_home()?, &github()?, platform, repo, *allow_public)?;
         }
+        Command::Clean {
+            repo,
+            instance,
+            dry_run,
+        } => {
+            platform()?;
+            require_scaling("clean")?;
+            clean::run(
+                &runner_home()?,
+                &github()?,
+                repo.as_ref(),
+                *instance,
+                *dry_run,
+            )?;
+        }
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { target, all, local } => {
@@ -189,8 +223,8 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             json,
         } => {
             let platform = platform()?;
-            if count.is_some() && !is_scaling_on() {
-                return Err(CliError::Experimental);
+            if count.is_some() {
+                require_scaling("--count")?;
             }
             let options = up::Options {
                 count: count.unwrap_or(1).into(),
@@ -228,9 +262,11 @@ fn platform() -> Result<Platform, CliError> {
     }
 }
 
-fn is_scaling_on() -> bool {
+fn require_scaling(feature: &'static str) -> Result<(), CliError> {
     env::var("RUNNERPAD_EXPERIMENTAL")
         .is_ok_and(|names| names.split(',').any(|name| name == "scaling"))
+        .then_some(())
+        .ok_or(CliError::Experimental(feature))
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {

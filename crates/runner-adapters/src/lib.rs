@@ -10,6 +10,7 @@ mod registration;
 mod service;
 mod systemd;
 mod user;
+mod work;
 
 pub use app::AppError;
 pub use checkout::current_repo;
@@ -23,3 +24,4 @@ pub use registration::RegisterError;
 pub use service::{ServiceError, SystemServices};
 pub use systemd::{is_lingering, is_reachable as is_systemd_reachable, shared_libraries};
 pub use user::{is_root, linger_command};
+pub use work::WorkFolder;

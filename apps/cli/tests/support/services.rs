@@ -76,7 +76,7 @@ pub fn fake_services_per_runner(machine: &Machine) {
              echo \"$1 $name\" >> '{home}/log'\n\
              case \"$1\" in\n\
              install) echo \"/agents/$name.plist\" > .service ;;\n\
-             start) : > '{running}'/\"$name\" ;;\n\
+             start) : > '{running}'/\"$name\"; [ ! -e '{home}/on-start' ] || '{home}/on-start' ;;\n\
              stop) /bin/rm -f '{running}'/\"$name\" ;;\n\
              uninstall) /bin/rm -f .service ;;\n\
              esac"
@@ -98,7 +98,8 @@ pub fn fake_services_per_runner(machine: &Machine) {
            [ -e \"$unit\" ] && echo LoadState=loaded || echo LoadState=not-found\n\
            [ -e '{running}'/\"$name\" ] && echo ActiveState=active || echo ActiveState=inactive ;;\n\
          enable) echo \"install $name\" >> '{home}/log' ;;\n\
-         start) echo \"start $name\" >> '{home}/log'; : > '{running}'/\"$name\" ;;\n\
+         start) echo \"start $name\" >> '{home}/log'; : > '{running}'/\"$name\"
+           [ ! -e '{home}/on-start' ] || '{home}/on-start' ;;\n\
          stop) echo \"stop $name\" >> '{home}/log'; /bin/rm -f '{running}'/\"$name\" ;;\n\
          disable) echo \"uninstall $name\" >> '{home}/log' ;;\n\
          esac"

@@ -99,10 +99,39 @@ fn is_app(folder: &Path) -> bool {
 }
 
 pub(crate) fn remove_folder(path: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(path) {
+    let removed = fs::remove_dir_all(path).or_else(|error| {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            unlock_folders(path)?;
+            fs::remove_dir_all(path)
+        } else {
+            Err(error)
+        }
+    });
+    match removed {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+#[cfg(unix)]
+fn unlock_folders(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut pending = vec![folder.to_owned()];
+    while let Some(folder) = pending.pop() {
+        if !folder.symlink_metadata()?.is_dir() {
+            continue;
+        }
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+        for entry in fs::read_dir(&folder)? {
+            pending.push(entry?.path());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn unlock_folders(_folder: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 fn sha256(file: &Path) -> io::Result<String> {

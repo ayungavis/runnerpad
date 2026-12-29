@@ -227,11 +227,23 @@ fn never_follows_links_out_of_the_folder() {
 }
 
 #[test]
+fn deletes_read_only_folders_that_jobs_leave_behind() {
+    let machine = machine();
+    let cache = machine.folder("me__App").join("_work/App/go/mod");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("file"), "").unwrap();
+    for folder in [cache.as_path(), cache.parent().unwrap()] {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    let outcome = machine.run(&["remove", "me/App"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert!(!machine.folder("me__App").exists());
+}
+
+#[test]
 fn a_failed_delete_can_be_repeated() {
     let machine = with_running_service(machine());
-    let locked = machine.folder("me__App").join("_work/App/locked");
-    fs::create_dir(&locked).unwrap();
-    fs::write(locked.join("file"), "").unwrap();
+    let locked = machine.home().join("repos");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
     let failed = machine.run(&["remove", "me/App"]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
