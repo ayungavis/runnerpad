@@ -37,7 +37,10 @@ fn machine() -> Machine {
     fake_services(&machine, &fake);
     executable(
         &folder.join("config.sh"),
-        &format!("echo \"config $* $ACTIONS_RUNNER_INPUT_TOKEN\" >> '{log}'"),
+        &format!(
+            "[ ! -e .service ] || {{ echo 'Uninstall service first'; exit 1; }}\n\
+             echo \"config $* $ACTIONS_RUNNER_INPUT_TOKEN\" >> '{log}'"
+        ),
     );
     fs::create_dir_all(folder.join("_work/App")).unwrap();
     machine.github_repo("me/App", true, &runner_entry("mac-app", "online"));
@@ -89,6 +92,19 @@ fn stops_and_uninstalls_the_service_before_unregistering() {
         steps(&machine),
         ["stop", "uninstall", "config remove one-time-secret"]
     );
+    assert!(!machine.folder("me__App").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn finishes_a_removal_that_stopped_after_the_service_was_uninstalled() {
+    let machine = machine();
+    machine.install_service("me__App");
+    let unit = ".config/systemd/user/actions.runner.me-App.mac-app.service";
+    fs::remove_file(machine.user_home().join(unit)).unwrap();
+    let outcome = machine.run(&["remove", "me/App"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert_eq!(steps(&machine), ["config remove one-time-secret"]);
     assert!(!machine.folder("me__App").exists());
 }
 

@@ -6,7 +6,7 @@ use std::{
 
 use runner::{InstalledRunner, ServiceState};
 
-use crate::{ServiceError, user::user_id};
+use crate::{ServiceError, registration::remove_file, user::user_id};
 
 pub fn state(service: &str) -> ServiceState {
     let output = systemctl()
@@ -71,7 +71,8 @@ pub fn uninstall(runner: &InstalledRunner) -> Result<(), ServiceError> {
         run("uninstall", &["disable", service])?;
         fs::remove_file(file).map_err(|source| ServiceError::NoFile { source })?;
     }
-    run("uninstall", &["daemon-reload"])
+    run("uninstall", &["daemon-reload"])?;
+    remove_file(&runner.folder.join(".service")).map_err(|source| ServiceError::NoFile { source })
 }
 
 fn name(runner: &InstalledRunner) -> Result<&str, ServiceError> {
