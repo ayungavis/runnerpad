@@ -103,9 +103,60 @@ fn points_to_the_logs_when_a_running_runner_is_offline() {
     assert_problem(
         &outcome,
         "me/App is running but GitHub sees it offline",
-        "check your connection, then the newest log in ",
+        "if this machine just woke up, wait two minutes and try again; \
+         otherwise check your connection, then the newest log in ",
     );
     assert!(outcome.stdout.contains("me__App/_diag"));
+}
+
+#[cfg(target_os = "macos")]
+mod mac_sleep {
+    use super::*;
+
+    const WARNING: &str = "warn  this Mac sleeps when idle, so its runners go offline\n      \
+                           fix: to keep it awake while plugged in: sudo pmset -c sleep 0\n";
+
+    fn doctor(battery: u8, plugged_in: u8, has_runner: bool) -> Outcome {
+        let machine = Machine::new();
+        if has_runner {
+            machine.install("me__App", "mac-app");
+            machine.github_repo("me/App", true, &runner_entry("mac-app", "online"));
+        }
+        machine.tool(
+            "pmset",
+            &format!(
+                "[ \"$*\" = '-g custom' ] || exit 9\n\
+                 echo 'Battery Power:'\n\
+                 echo ' Sleep On Power Button 1'\n\
+                 echo ' sleep                {battery}'\n\
+                 echo 'AC Power:'\n\
+                 echo ' Sleep On Power Button 1'\n\
+                 echo ' displaysleep         10'\n\
+                 echo ' sleep                {plugged_in}'\n\
+                 echo 'UPS Power:'\n\
+                 echo ' sleep                {battery}'"
+            ),
+        );
+        let outcome = machine.run(&["doctor"]);
+        assert_eq!(outcome.code, Some(0), "{}", outcome.stdout);
+        outcome
+    }
+
+    #[test]
+    fn warns_when_it_sleeps_while_plugged_in() {
+        let outcome = doctor(0, 1, true);
+        assert!(outcome.stdout.contains(WARNING), "{}", outcome.stdout);
+    }
+
+    #[test]
+    fn accepts_sleep_on_battery() {
+        assert!(!doctor(1, 0, true).stdout.contains("sleeps"));
+    }
+
+    #[test]
+    fn does_not_matter_without_runners() {
+        assert!(!doctor(1, 1, false).stdout.contains("sleeps"));
+    }
 }
 
 #[test]

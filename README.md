@@ -117,6 +117,7 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 | --- | --- |
 | Anything looks wrong | Run `runnerpad doctor` and follow its fixes |
 | Jobs stay queued | Check the labels in `runs-on`. On a Mac, also wake it and make sure you are logged in |
+| Runners go offline when the Mac is idle | It went to sleep. To keep it awake while plugged in, run `sudo pmset -c sleep 0` |
 | A Linux runner stops when you log out | Run `sudo loginctl enable-linger your-runner-user` |
 | `this session cannot reach systemd` | Log in as that user over SSH instead of using `su` or `sudo -u` |
 | Fedora 45, or another system with OpenSSL 4 | GitHub's runner app doesn't work there yet. Use an older version |

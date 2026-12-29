@@ -1,12 +1,12 @@
 use std::io::{self, Write};
 
 use runner::{
-    Check, GitHub, Level, Platform, check_libraries, check_runner, check_space, check_visibility,
-    inspect,
+    Check, GitHub, Level, Platform, check_libraries, check_runner, check_sleep, check_space,
+    check_visibility, inspect,
 };
 use runner_adapters::{
     GitHubApi, RunnerHome, ServiceError, SystemServices, available_space, is_lingering,
-    is_systemd_reachable, linger_command, shared_libraries,
+    is_systemd_reachable, linger_command, power_settings, shared_libraries,
 };
 use serde::Serialize;
 
@@ -24,10 +24,11 @@ pub fn run(
     platform: &Result<Platform, CliError>,
     json: bool,
 ) -> Result<(), CliError> {
-    let is_linux = matches!(platform, Ok(Platform::LinuxArm64 | Platform::LinuxX64));
     let mut checks = vec![check_platform(platform), check_disk(home)];
-    if is_linux {
-        checks.extend(check_linux(home)?);
+    match platform {
+        Ok(Platform::LinuxArm64 | Platform::LinuxX64) => checks.extend(check_linux(home)?),
+        Ok(Platform::MacArm64 | Platform::MacX64) => checks.extend(check_mac(home)?),
+        Err(_) => {}
     }
     match github {
         Ok(github) => {
@@ -59,6 +60,13 @@ fn check_platform(platform: &Result<Platform, CliError>) -> Check {
             "use a Mac or Linux; Windows is planned",
         ),
     }
+}
+
+fn check_mac(home: &RunnerHome) -> Result<Option<Check>, CliError> {
+    if home.installed()?.is_empty() {
+        return Ok(None);
+    }
+    Ok(power_settings().and_then(|settings| check_sleep(&settings)))
 }
 
 fn check_linux(home: &RunnerHome) -> Result<Vec<Check>, CliError> {

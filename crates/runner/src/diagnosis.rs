@@ -86,6 +86,23 @@ pub fn check_libraries(installed: &str, library_script: &Path) -> Check {
 }
 
 #[must_use]
+pub fn check_sleep(power_settings: &str) -> Option<Check> {
+    let sleeps = power_settings
+        .lines()
+        .skip_while(|line| line.trim() != "AC Power:")
+        .skip(1)
+        .take_while(|line| !line.ends_with(':'))
+        .filter_map(|line| line.trim().strip_prefix("sleep "))
+        .any(|minutes| minutes.trim() != "0");
+    sleeps.then(|| {
+        Check::warn(
+            "this Mac sleeps when idle, so its runners go offline",
+            "to keep it awake while plugged in: sudo pmset -c sleep 0",
+        )
+    })
+}
+
+#[must_use]
 pub fn check_visibility(report: &RunnerReport, is_private: bool) -> Option<Check> {
     let repo = &report.runner.repo;
     (!is_private).then(|| {
@@ -122,7 +139,8 @@ pub fn check_runner(report: &RunnerReport) -> Check {
         (GitHubStatus::Offline, ServiceState::Running, _) => Check::fail(
             format!("{repo} is running but GitHub sees it offline"),
             format!(
-                "check your connection, then the newest log in {}",
+                "if this machine just woke up, wait two minutes and try again; \
+                 otherwise check your connection, then the newest log in {}",
                 report.runner.folder.join("_diag").display()
             ),
         ),
