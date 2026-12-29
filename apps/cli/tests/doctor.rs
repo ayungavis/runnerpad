@@ -176,6 +176,7 @@ fn tells_a_logged_out_github_cli_from_a_missing_one() {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use support::services::user_id;
 
     fn doctor(prepare: impl Fn(&Machine)) -> Outcome {
         let machine = Machine::new();
@@ -196,14 +197,6 @@ mod linux {
     }
 
     #[test]
-    fn is_unsupported_outside_the_experiment() {
-        let machine = Machine::new();
-        let mut command = machine.command(&["doctor"]);
-        let outcome = outcome(command.env_remove("RUNNERPAD_EXPERIMENTAL"));
-        assert_problem(&outcome, "this system is not supported yet", "use a Mac");
-    }
-
-    #[test]
     fn reports_a_session_without_systemd() {
         assert_problem(
             &doctor(|machine| machine.tool("systemctl", "exit 1")),
@@ -221,11 +214,8 @@ mod linux {
                 .stdout
                 .contains("warn  runners stop when you log out")
         );
-        assert!(
-            outcome
-                .stdout
-                .contains("fix: sudo loginctl enable-linger $(whoami)")
-        );
+        let fix = format!("fix: sudo loginctl enable-linger {}", user_id());
+        assert!(outcome.stdout.contains(&fix), "{}", outcome.stdout);
     }
 
     #[test]

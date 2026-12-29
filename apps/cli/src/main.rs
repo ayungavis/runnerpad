@@ -180,31 +180,22 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
 }
 
 fn platform() -> Result<Platform, CliError> {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Ok(Platform::MacArm64)
+    let platform = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Platform::MacArm64
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Ok(Platform::MacX64)
-    } else {
-        let platform = linux_experiment().ok_or(CliError::Unsupported)?;
-        if is_root() {
-            Err(CliError::Root)
-        } else {
-            Ok(platform)
-        }
-    }
-}
-
-fn linux_experiment() -> Option<Platform> {
-    let platform = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Platform::MacX64
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
         Platform::LinuxArm64
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         Platform::LinuxX64
     } else {
-        return None;
+        return Err(CliError::Unsupported);
     };
-    env::var("RUNNERPAD_EXPERIMENTAL")
-        .is_ok_and(|names| names.split(',').any(|name| name == "linux"))
-        .then_some(platform)
+    if cfg!(target_os = "linux") && is_root() {
+        Err(CliError::Root)
+    } else {
+        Ok(platform)
+    }
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {

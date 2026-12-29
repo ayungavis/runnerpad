@@ -183,7 +183,6 @@ impl Machine {
             .env("RUNNERPAD_HOME", self.home())
             .env("GITHUB_API_URL", &self.api_url)
             .env("GH_TOKEN", "good-token")
-            .env("RUNNERPAD_EXPERIMENTAL", "linux")
             .env("NO_COLOR", "1");
         command
     }

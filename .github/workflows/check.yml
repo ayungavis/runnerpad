@@ -74,4 +74,3 @@ jobs:
           "$RUNNER_TEMP/runnerpad" doctor
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNNERPAD_EXPERIMENTAL: linux

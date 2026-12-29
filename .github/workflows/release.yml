@@ -94,4 +94,3 @@ jobs:
       - run: '"$HOME/.local/bin/runnerpad" doctor'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNNERPAD_EXPERIMENTAL: linux

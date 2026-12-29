@@ -106,3 +106,9 @@ pub fn healthy_linux(machine: &Machine) {
         "echo '\tlibicuuc.so.74 => /lib/x'; echo '\tlibssl.so.3 => /lib/y'",
     );
 }
+
+#[cfg(target_os = "linux")]
+pub fn user_id() -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/proc/self").unwrap().uid()
+}

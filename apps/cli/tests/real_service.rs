@@ -73,7 +73,6 @@ impl RealRunner {
         Command::new(env!("CARGO_BIN_EXE_runnerpad"))
             .args(arguments)
             .env("RUNNERPAD_HOME", self.home.path())
-            .env("RUNNERPAD_EXPERIMENTAL", "linux")
             .env_remove("XDG_RUNTIME_DIR")
             .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .output()

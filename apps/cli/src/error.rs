@@ -6,7 +6,6 @@ use runner_adapters::{
     AppError, InvalidApiUrl, LockError, LoginError, RegisterError, ServiceError, StoreError,
 };
 
-pub const LINGER_COMMAND: &str = "sudo loginctl enable-linger $(whoami)";
 pub const ROOT_HELP: &str =
     "use a normal user without sudo; on a server, create a separate user for runners";
 pub const SYSTEMD_HELP: &str = "log in as this user over SSH or at the console, then try again; \
@@ -103,7 +102,7 @@ pub enum CliError {
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,
     #[error("runnerpad does not support this system yet")]
-    #[diagnostic(code(runnerpad::unsupported), help("use a Mac"))]
+    #[diagnostic(code(runnerpad::unsupported), help("use a Mac or Linux"))]
     Unsupported,
     #[error("problems found: {0}")]
     #[diagnostic(code(runnerpad::problems_found))]

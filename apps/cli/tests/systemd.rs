@@ -7,7 +7,7 @@ use std::fs;
 
 use support::{
     Machine, executable,
-    services::{FakeServices, calls, fake_services},
+    services::{FakeServices, calls, fake_services, user_id},
 };
 
 const UNIT: &str = "actions.runner.me-App.mac-app.service";
@@ -100,8 +100,8 @@ fn says_what_to_run_when_linux_refuses_to_keep_it_going() {
         let outcome = machine.run(&["start", "me/App"]);
         assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
         assert_eq!(outcome.stdout, "The runner for me/App is running\n");
-        let command = "sudo loginctl enable-linger $(whoami)";
-        assert!(outcome.stderr.contains(command), "{}", outcome.stderr);
+        let command = format!("sudo loginctl enable-linger {}", user_id());
+        assert!(outcome.stderr.contains(&command), "{}", outcome.stderr);
     }
 }
 

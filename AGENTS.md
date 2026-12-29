@@ -1,13 +1,13 @@
 # Agent guide
 
-`runnerpad` manages self-hosted GitHub Actions runners. It is a Rust program for Macs. Linux support is in progress and stays off unless `RUNNERPAD_EXPERIMENTAL=linux` is set. Read `README.md` for the commands and layout.
+`runnerpad` manages self-hosted GitHub Actions runners. It is a Rust program for Mac and Linux. Windows is planned. Read `README.md` for the commands and layout.
 
 ## Safety
 
 - Never read, print or copy `.credentials*`, `.env` or `.runner` files in `repos/`. They belong to live runners.
 - Never edit or delete anything in `repos/` by hand.
-- Ask the user before using `--allow-public` or `runnerpad remove`. The first lets strangers' pull requests reach this Mac; the second deletes checkouts.
-- Never test against real runners. The tests use a fake GitHub and temporary folders. Never run `make test-service` outside CI; it installs a real login service.
+- Ask the user before using `--allow-public` or `runnerpad remove`. The first lets strangers' pull requests reach this machine; the second deletes checkouts.
+- Never test against real runners. The tests use a fake GitHub and temporary folders. Never run `make test-service` outside CI; it installs a real service.
 - `runnerpad list` and `runnerpad doctor` are read-only and safe to run.
 
 ## Changing the code

@@ -7,9 +7,9 @@ use std::{
 };
 
 use runner::{InstalledRunner, RepoName, ServiceState, service_state};
-use runner_adapters::{RunnerHome, ServiceError, SystemServices};
+use runner_adapters::{RunnerHome, ServiceError, SystemServices, linger_command};
 
-use crate::error::{CliError, LINGER_COMMAND};
+use crate::error::CliError;
 
 const START_SECONDS: u64 = 2;
 const STOP_SECONDS: u64 = 5;
@@ -27,7 +27,8 @@ pub fn ensure_running(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError
         writeln!(
             io::stderr().lock(),
             "warning: the runner stops when you log out. To keep it running and start it \
-             with the machine, run: {LINGER_COMMAND}"
+             with the machine, run: {}",
+            linger_command()
         )?;
     }
     Ok(())

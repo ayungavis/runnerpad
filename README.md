@@ -2,13 +2,15 @@
 
 [![check](https://github.com/ayungavis/runnerpad/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/ayungavis/runnerpad/actions/workflows/check.yml)
 
-Set up and manage self-hosted GitHub Actions runners on your own Mac, with one runner per repo. Linux and Windows support is planned.
+Set up and manage self-hosted GitHub Actions runners on your own Mac or Linux machine, with one runner per repo. Windows support is planned.
 
 GitHub's runner app serves one repo per copy on a personal account. `runnerpad` downloads the app, verifies it, and registers, starts and removes a separate copy for each repo.
 
 ## Requirements
 
-- An Apple Silicon or Intel Mac. It is tested on macOS 26.
+- One of these machines:
+  - an Apple Silicon or Intel Mac, tested on macOS 26
+  - an x64 or ARM64 Linux machine with systemd: Ubuntu 22.04 or newer, Debian 12 or 13, or Fedora 43 or 44
 - [GitHub CLI](https://cli.github.com), logged in with `gh auth login`, or a token in `GH_TOKEN`
 - Admin access to each repo you connect
 
@@ -26,6 +28,8 @@ GitHub's runner app serves one repo per copy on a personal account. `runnerpad` 
    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
    ```
 
+   This is for zsh, the default on a Mac. The installer prints the right line for your shell.
+
 3. Set up a runner from inside your project:
 
    ```bash
@@ -39,7 +43,21 @@ GitHub's runner app serves one repo per copy on a personal account. `runnerpad` 
 runs-on: [self-hosted, macOS, your-project]
 ```
 
+On Linux, the label is `Linux` instead of `macOS`.
+
 It is safe to run again. If something goes wrong, `runnerpad doctor` names the problem and the command that fixes it.
+
+### On a Linux server
+
+1. Create a separate user for the runners, without `sudo` rights, and log in as that user over SSH. `runnerpad` refuses to run as root.
+2. Follow the quick start as that user.
+3. If `runnerpad` warns that the runner stops when you log out, run the command it prints, once, as a user with `sudo`:
+
+   ```bash
+   sudo loginctl enable-linger your-runner-user
+   ```
+
+The runner then keeps going after you log out, and starts again after a restart. If `runnerpad doctor` reports missing system libraries, it prints the command that installs them.
 
 ## Set up with an AI agent
 
@@ -60,10 +78,10 @@ For scripts, `up`, `list` and `doctor` accept `--json`. No command asks question
 | Command | What it does |
 | --- | --- |
 | `runnerpad up [OWNER/REPO]` | Add the runner if missing, start it and wait until it is online. Defaults to the current folder's repo |
-| `runnerpad doctor` | Check this Mac and every runner, and print how to fix problems |
+| `runnerpad doctor` | Check this machine and every runner, and print how to fix problems |
 | `runnerpad list` | Show every runner, its state on GitHub, its service and its disk use |
 | `runnerpad add OWNER/REPO` | Only register a runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |
-| `runnerpad start OWNER/REPO` | Install the login service if needed, then start it |
+| `runnerpad start OWNER/REPO` | Install the service if needed, then start it |
 | `runnerpad stop OWNER/REPO` | Stop the service |
 | `runnerpad run OWNER/REPO` | Run in this terminal instead of as a service (Ctrl-C to stop) |
 | `runnerpad status OWNER/REPO` | Show the service's state |
@@ -81,9 +99,9 @@ To update `runnerpad` itself, run the install command again. To uninstall it, re
 
 ## Security
 
-- **Jobs run as your macOS user, without a sandbox.** Anyone who can run a workflow in a connected repo can read your files and run commands on your Mac.
-- **Only connect private repos you trust.** On a public repo, a stranger's pull request may be able to run code on your Mac. `--allow-public` accepts that risk.
-- **Separate folders are not a security boundary.** Each runner has its own registration and workspace, but every job has the same access to your Mac.
+- **Jobs run as your user, without a sandbox.** Anyone who can run a workflow in a connected repo can read your files and run commands on your machine. On Linux, use a separate user without `sudo` rights.
+- **Only connect private repos you trust.** On a public repo, a stranger's pull request may be able to run code on your machine. `--allow-public` accepts that risk.
+- **Separate folders are not a security boundary.** Each runner has its own registration and workspace, but every job has the same access to your machine.
 - **Keep `~/.runnerpad` private.** It holds runner credentials, logs and checkouts.
 - Keep jobs that import signing certificates on GitHub-hosted runners.
 
@@ -98,9 +116,12 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 | Problem | What to do |
 | --- | --- |
 | Anything looks wrong | Run `runnerpad doctor` and follow its fixes |
-| Jobs stay queued | Wake the Mac, make sure you are logged in, then check the labels in `runs-on` |
+| Jobs stay queued | Check the labels in `runs-on`. On a Mac, also wake it and make sure you are logged in |
+| A Linux runner stops when you log out | Run `sudo loginctl enable-linger your-runner-user` |
+| `this session cannot reach systemd` | Log in as that user over SSH instead of using `su` or `sudo -u` |
+| Fedora 45, or another system with OpenSSL 4 | GitHub's runner app doesn't work there yet. Use an older version |
 | `you lack admin access` | Check that your GitHub login has admin access to the repo |
-| The repo was deleted, or you lost access | Run `runnerpad remove OWNER/REPO --local` to clean up only this Mac |
+| The repo was deleted, or you lost access | Run `runnerpad remove OWNER/REPO --local` to clean up only this machine |
 | `list` says `not_registered` | Run `runnerpad remove OWNER/REPO`, which deletes its checkouts, then `runnerpad up OWNER/REPO` |
 | A job fails for no clear reason | Read the logs in `~/.runnerpad/repos/OWNER__REPO/_diag/` |
 
@@ -112,7 +133,7 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
   repos/OWNER__REPO/   one registered runner: its app, credentials, logs and checkouts
 ```
 
-Downloads are checked against the SHA-256 digest GitHub publishes for each release. Each runner is a login service, so it starts when you log in. The services point to `~/.runnerpad`, so moving that folder breaks them.
+Downloads are checked against the SHA-256 digest GitHub publishes for each release. On a Mac, each runner is a login service, so it starts when you log in. On Linux, it is a systemd user service, so it starts with the machine once linger is on. The services point to `~/.runnerpad`, so moving that folder breaks them.
 
 ## Why I built this
 
@@ -125,7 +146,7 @@ A few choices shaped it:
 - **One runner per repo.** Each has its own registration, workspace and logs, so one can be removed without touching the others.
 - **Safe by default.** Public repos are refused unless you explicitly accept the risk, and downloads are verified before use.
 - **Safe to retry.** Failed downloads and registrations clean up after themselves, and `runnerpad up` can be run again.
-- **One small program.** It started as a Bash script. I moved it to Rust so the same tool can support Linux and Windows later.
+- **One small program.** It started as a Bash script. I moved it to Rust so the same tool could support Linux, with Windows planned.
 
 I left out a config file and interactive prompts to keep it small and easy to automate.
 

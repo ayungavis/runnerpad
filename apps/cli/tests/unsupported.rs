@@ -1,4 +1,4 @@
-#![cfg(not(target_os = "macos"))]
+#![cfg(windows)]
 
 mod support;
 
@@ -21,9 +21,7 @@ fn commands_stop_before_changing_anything() {
     let machine = Machine::new();
     for arguments in COMMANDS {
         let mut command = machine.command(arguments);
-        command
-            .env_remove("RUNNERPAD_EXPERIMENTAL")
-            .env_remove("GH_TOKEN");
+        command.env_remove("GH_TOKEN");
         let outcome = outcome(&mut command);
         assert_eq!(outcome.code, Some(1), "{arguments:?}");
         assert!(
@@ -31,6 +29,7 @@ fn commands_stop_before_changing_anything() {
             "{}",
             outcome.stderr
         );
+        assert!(outcome.stderr.contains("use a Mac or Linux"));
     }
     assert!(!machine.home().exists());
 }
