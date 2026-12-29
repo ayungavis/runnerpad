@@ -69,17 +69,6 @@ fn unregisters_the_runner_and_deletes_only_its_folder() {
 }
 
 #[test]
-fn never_picks_another_runner_of_the_repo() {
-    let machine = Machine::new();
-    let second = machine.install("2/me__App", "mac-app-2");
-    for arguments in [&["remove", "me/App", "--local"][..], &["stop", "me/App"]] {
-        let outcome = machine.run(arguments);
-        assert_eq!(outcome.code, Some(1), "{arguments:?}");
-        assert!(second.join(".runner").is_file());
-    }
-}
-
-#[test]
 fn changes_nothing_when_github_refuses() {
     let machine = with_running_service(machine());
     machine.github(TOKEN, 403, "{}");

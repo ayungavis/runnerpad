@@ -61,7 +61,7 @@ pub fn run(
         let token = add::prepare(home, github, platform, repo)?;
         for instance in missing {
             home.register(repo, instance, &token)?;
-            service::start_runner(home, &service::find(home, repo, instance)?)?;
+            service::start_runner(home, &service::find_one(home, repo, Some(instance), "")?)?;
         }
         runners = registered(home, repo)?;
     }

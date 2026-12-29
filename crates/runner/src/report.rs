@@ -54,6 +54,7 @@ impl ServiceState {
 pub struct InstalledRunner {
     pub repo: RepoName,
     pub instance: u32,
+    pub runners_of_repo: usize,
     pub folder: PathBuf,
     pub agent_name: Option<String>,
     pub service: Option<String>,
@@ -70,17 +71,18 @@ impl InstalledRunner {
 
     #[must_use]
     pub fn arguments(&self) -> String {
-        match self.instance {
-            1 => self.repo.to_string(),
-            instance => format!("{} --instance {instance}", self.repo),
+        if self.runners_of_repo == 1 {
+            self.repo.to_string()
+        } else {
+            format!("{} --instance {}", self.repo, self.instance)
         }
     }
 
     #[must_use]
     pub fn register_again(&self) -> String {
-        let count = match self.instance {
+        let count = match self.runners_of_repo {
             1 => String::new(),
-            instance => format!(" --count {instance}"),
+            runners => format!(" --count {runners}"),
         };
         format!(
             "runnerpad remove {} --local (this deletes its checkouts), then: runnerpad up {}{count}",

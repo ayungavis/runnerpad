@@ -1,61 +1,117 @@
 use std::io::{self, Write};
 
-use runner::{GitHubStatus, InstalledRunner, RepoName, inspect};
+use runner::{GitHubError, GitHubStatus, InstalledRunner, OncePerRepo, RepoName, inspect};
 use runner_adapters::{GitHubApi, RunnerHome, SystemServices};
-use secrecy::SecretString;
 
-use crate::{error::CliError, service};
+use crate::{
+    error::CliError,
+    service::{self, find_all, find_one},
+};
 
-pub fn run(home: &RunnerHome, github: &GitHubApi, repo: &RepoName) -> Result<(), CliError> {
-    let _lock = home.lock()?;
-    let runner = service::find(home, repo, 1)?;
-    let token = removal_token(github, &runner)?;
-    uninstall(&runner)?;
-    if let Some(token) = token {
-        home.unregister(&runner, &token)?;
-    }
-    delete(home, &runner)
+#[derive(Debug, Clone, Copy)]
+pub enum Choice {
+    Only,
+    Instance(u32),
+    All,
 }
 
-pub fn run_local(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
+pub fn run(
+    home: &RunnerHome,
+    github: &GitHubApi,
+    repo: &RepoName,
+    choice: Choice,
+) -> Result<(), CliError> {
     let _lock = home.lock()?;
-    let runner = service::find(home, repo, 1)?;
+    let runners = choose(home, repo, choice)?;
+    let registered = registered_and_idle(github, &runners, choice)?;
+    let token = if registered.contains(&true) {
+        Some(
+            github
+                .removal_token(&runners[0].repo)
+                .map_err(|source| refused(&runners[0], choice, source))?,
+        )
+    } else {
+        None
+    };
+    uninstall(&runners)?;
+    for (runner, is_registered) in runners.iter().zip(registered) {
+        if let Some(token) = token.as_ref().filter(|_| is_registered) {
+            home.unregister(runner, token)?;
+        }
+        delete(home, runner)?;
+    }
+    Ok(())
+}
+
+pub fn run_local(home: &RunnerHome, repo: &RepoName, choice: Choice) -> Result<(), CliError> {
+    let _lock = home.lock()?;
+    let runners = choose(home, repo, choice)?;
     writeln!(
         io::stderr().lock(),
         "GitHub may still list this runner, and any job it is running will be cut off"
     )?;
-    uninstall(&runner)?;
-    delete(home, &runner)
+    uninstall(&runners)?;
+    for runner in &runners {
+        delete(home, runner)?;
+    }
+    Ok(())
 }
 
-fn removal_token(
-    github: &GitHubApi,
-    runner: &InstalledRunner,
-) -> Result<Option<SecretString>, CliError> {
-    let repo = &runner.repo;
-    let refused = |source| CliError::RemovalRefused {
-        repo: repo.clone(),
-        source,
-    };
-    let report = inspect(runner.clone(), github, &SystemServices);
-    if let Some(error) = report.error {
-        return Err(refused(error));
-    }
-    if report.busy == Some(true) {
-        return Err(CliError::Busy(repo.clone()));
-    }
-    match report.status {
-        GitHubStatus::Online | GitHubStatus::Offline => {
-            github.removal_token(repo).map(Some).map_err(refused)
+fn choose(
+    home: &RunnerHome,
+    repo: &RepoName,
+    choice: Choice,
+) -> Result<Vec<InstalledRunner>, CliError> {
+    match choice {
+        Choice::All => find_all(home, repo, None),
+        Choice::Instance(instance) => find_all(home, repo, Some(instance)),
+        Choice::Only => {
+            find_one(home, repo, None, ", or remove all with --all").map(|runner| vec![runner])
         }
-        _ => Ok(None),
     }
 }
 
-fn uninstall(runner: &InstalledRunner) -> Result<(), CliError> {
-    service::ensure_stopped(runner)?;
-    if runner.service.is_some() {
-        SystemServices.uninstall(runner)?;
+fn registered_and_idle(
+    github: &GitHubApi,
+    runners: &[InstalledRunner],
+    choice: Choice,
+) -> Result<Vec<bool>, CliError> {
+    let github = OncePerRepo::new(github);
+    let mut registered = Vec::new();
+    for runner in runners {
+        let report = inspect(runner.clone(), &github, &SystemServices);
+        if let Some(error) = report.error {
+            return Err(refused(runner, choice, error));
+        }
+        if report.busy == Some(true) {
+            return Err(CliError::Busy(runner.title()));
+        }
+        registered.push(matches!(
+            report.status,
+            GitHubStatus::Online | GitHubStatus::Offline
+        ));
+    }
+    Ok(registered)
+}
+
+fn refused(runner: &InstalledRunner, choice: Choice, source: GitHubError) -> CliError {
+    let arguments = match choice {
+        Choice::All => format!("{} --all", runner.repo),
+        Choice::Only | Choice::Instance(_) => runner.arguments(),
+    };
+    CliError::RemovalRefused {
+        repo: runner.repo.clone(),
+        arguments,
+        source,
+    }
+}
+
+fn uninstall(runners: &[InstalledRunner]) -> Result<(), CliError> {
+    for runner in runners {
+        service::ensure_stopped(runner)?;
+        if runner.service.is_some() {
+            SystemServices.uninstall(runner)?;
+        }
     }
     Ok(())
 }
@@ -65,7 +121,7 @@ fn delete(home: &RunnerHome, runner: &InstalledRunner) -> Result<(), CliError> {
     writeln!(
         io::stdout().lock(),
         "Removed the runner for {}",
-        runner.repo
+        runner.title()
     )?;
     Ok(())
 }

@@ -44,7 +44,7 @@ impl RunnerHome {
 
     pub fn find_all(&self, repo: &RepoName) -> Result<Vec<InstalledRunner>, StoreError> {
         let mut runners = self.installed()?;
-        runners.retain(|runner| runner.repo.folder().eq_ignore_ascii_case(&repo.folder()));
+        runners.retain(|runner| is_same_repo(&runner.repo, repo));
         Ok(runners)
     }
 
@@ -59,6 +59,13 @@ impl RunnerHome {
             } else {
                 runners.extend(read_runner(name, folder.clone(), 1)?);
             }
+        }
+        let repos: Vec<_> = runners.iter().map(|runner| runner.repo.clone()).collect();
+        for runner in &mut runners {
+            runner.runners_of_repo = repos
+                .iter()
+                .filter(|repo| is_same_repo(repo, &runner.repo))
+                .count();
         }
         runners.sort_by(|a, b| (&a.repo, a.instance).cmp(&(&b.repo, b.instance)));
         Ok(runners)
@@ -87,6 +94,10 @@ fn folders(parent: &Path) -> Result<Vec<(String, PathBuf)>, StoreError> {
     Ok(folders)
 }
 
+fn is_same_repo(a: &RepoName, b: &RepoName) -> bool {
+    a.folder().eq_ignore_ascii_case(&b.folder())
+}
+
 fn extra_instance(folder: &str) -> Option<u32> {
     folder
         .parse()
@@ -105,6 +116,7 @@ fn read_runner(
     Ok(Some(InstalledRunner {
         repo,
         instance,
+        runners_of_repo: 1,
         agent_name: agent_name(&folder)?,
         service: service_name(&folder)?,
         folder,

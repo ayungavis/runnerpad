@@ -42,7 +42,13 @@ fn machine() -> Machine {
 }
 
 fn config() -> &'static str {
-    r#"while [ "$1" != --name ]; do shift; done
+    r#"if [ "$1" = remove ]; then
+  read -r name < agent
+  [ ! -e .service ] || { echo 'Uninstall service first'; exit 1; }
+  echo "unregister $name $ACTIONS_RUNNER_INPUT_TOKEN" >> "$log"
+  exit
+fi
+while [ "$1" != --name ]; do shift; done
 case "$2" in *-3) [ ! -e "$log.refuse" ] || { echo refused; exit 1; } ;; esac
 echo "{\"agentName\": \"$2\"}" > .runner
 echo "$2" > agent
@@ -240,4 +246,205 @@ fn warns_about_logging_out_only_once() {
     machine.tool("loginctl", "echo Linger=no");
     let outcome = up(&machine, &["--count", "3"]);
     assert_eq!(outcome.stderr.matches("log out").count(), 1);
+}
+
+const REMOVAL: &str = "POST /repos/me/App/actions/runners/remove-token";
+
+fn machine_with_two() -> Machine {
+    let machine = machine();
+    let outcome = up(&machine, &["--count", "2"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    machine.github(REMOVAL, 201, r#"{"token": "removal"}"#);
+    steps(&machine);
+    machine
+}
+
+fn step(step: &str, instance: u32) -> String {
+    format!("{step} {}", name(instance))
+}
+
+#[test]
+fn controls_every_runner_of_a_repo() {
+    let machine = machine_with_two();
+    let stopped = machine.run(&["stop", "me/App"]);
+    assert_eq!(
+        stopped.stdout,
+        "The runner for me/App is stopped\nThe runner for me/App #2 is stopped\n"
+    );
+    assert_eq!(steps(&machine), [step("stop", 1), step("stop", 2)]);
+    let status = machine.run(&["status", "me/App"]);
+    assert_eq!(
+        status.stdout,
+        "me/App service: stopped\nme/App #2 service: stopped\n"
+    );
+    let started = machine.run(&["start", "me/App"]);
+    assert_eq!(
+        started.stdout,
+        "The runner for me/App is running\nThe runner for me/App #2 is running\n"
+    );
+    assert_eq!(steps(&machine), [step("start", 1), step("start", 2)]);
+}
+
+#[test]
+fn controls_only_the_chosen_runner() {
+    let machine = machine_with_two();
+    let stopped = machine.run(&["stop", "me/App", "--instance", "2"]);
+    assert_eq!(stopped.stdout, "The runner for me/App #2 is stopped\n");
+    assert_eq!(steps(&machine), [step("stop", 2)]);
+    let status = machine.run(&["status", "me/App", "--instance", "1"]);
+    assert_eq!(status.stdout, "me/App service: running\n");
+    machine.run(&["start", "me/App", "--instance", "2"]);
+    assert_eq!(steps(&machine), [step("start", 2)]);
+}
+
+#[test]
+fn names_a_runner_that_does_not_exist() {
+    let machine = machine_with_two();
+    for command in ["start", "stop", "status", "run", "remove"] {
+        let outcome = machine.run(&[command, "me/App", "--instance", "5"]);
+        assert_eq!(outcome.code, Some(1), "{command}");
+        assert!(
+            outcome.stderr.contains("there is no runner for me/App #5"),
+            "{}",
+            outcome.stderr
+        );
+    }
+    assert_eq!(steps(&machine), [""; 0]);
+}
+
+#[test]
+fn runs_one_runner_in_the_terminal() {
+    let machine = machine_with_two();
+    support::executable(&machine.folder("2/me__App").join("run.sh"), "echo second");
+    let unclear = machine.run(&["run", "me/App"]);
+    assert_eq!(unclear.code, Some(1));
+    assert!(
+        unclear.stderr.contains("me/App has 2 runners: 1, 2")
+            && unclear.stderr.contains("choose one with --instance")
+            && !unclear.stderr.contains("--all"),
+        "{}",
+        unclear.stderr
+    );
+    machine.run(&["stop", "me/App", "--instance", "2"]);
+    let outcome = machine.run(&["run", "me/App", "--instance", "2"]);
+    assert_eq!(outcome.stdout, "second\n", "{}", outcome.stderr);
+}
+
+#[test]
+fn never_guesses_which_runner_to_remove() {
+    let machine = machine_with_two();
+    for arguments in [&["remove", "me/App"][..], &["remove", "me/App", "--local"]] {
+        let outcome = machine.run(arguments);
+        assert_eq!(outcome.code, Some(1));
+        assert!(
+            outcome.stderr.contains("me/App has 2 runners: 1, 2")
+                && outcome.stderr.contains("--instance")
+                && outcome.stderr.contains("--all"),
+            "{}",
+            outcome.stderr
+        );
+    }
+    assert_eq!(steps(&machine), [""; 0]);
+    assert!(machine.folder("me__App").exists() && machine.folder("2/me__App").exists());
+}
+
+#[test]
+fn removes_only_the_chosen_runner() {
+    let machine = machine_with_two();
+    let outcome = machine.run(&["remove", "me/App", "--instance", "2"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert_eq!(outcome.stdout, "Removed the runner for me/App #2\n");
+    let removed = [
+        step("stop", 2),
+        step("uninstall", 2),
+        step("unregister", 2) + " removal",
+    ];
+    assert_eq!(steps(&machine), removed);
+    assert!(!machine.folder("2").exists());
+    assert!(machine.folder("me__App").join(".runner").is_file());
+
+    let last = machine.run(&["remove", "me/App"]);
+    assert_eq!(last.stdout, "Removed the runner for me/App\n");
+}
+
+#[test]
+fn removes_the_only_runner_whatever_its_number() {
+    let machine = machine_with_two();
+    machine.run(&["remove", "me/App", "--instance", "1"]);
+    let outcome = machine.run(&["remove", "me/App"]);
+    assert_eq!(outcome.stdout, "Removed the runner for me/App #2\n");
+}
+
+#[test]
+fn stops_every_runner_before_removing_them_all() {
+    let machine = machine_with_two();
+    let outcome = machine.run(&["remove", "me/App", "--all"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stdout,
+        "Removed the runner for me/App\nRemoved the runner for me/App #2\n"
+    );
+    let removed = [
+        step("stop", 1),
+        step("uninstall", 1),
+        step("stop", 2),
+        step("uninstall", 2),
+        step("unregister", 1) + " removal",
+        step("unregister", 2) + " removal",
+    ];
+    assert_eq!(steps(&machine), removed);
+    assert_eq!(machine.requests(REMOVAL), 1);
+    assert!(!machine.folder("me__App").exists() && !machine.folder("2").exists());
+}
+
+#[test]
+fn removes_none_when_one_is_running_a_job() {
+    let machine = machine_with_two();
+    let busy = runner_entry(&name(2), "online").replace("\"busy\": false", "\"busy\": true");
+    assert!(busy.contains("true"));
+    let runners = [runner_entry(&name(1), "online"), busy].join(",");
+    machine.github_repo("me/App", true, &runners);
+    let outcome = machine.run(&["remove", "me/App", "--all"]);
+    assert_eq!(outcome.code, Some(1));
+    assert!(
+        outcome
+            .stderr
+            .contains("the runner for me/App #2 is running a job"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(steps(&machine), [""; 0]);
+    let first = machine.run(&["remove", "me/App", "--instance", "1"]);
+    assert_eq!(first.code, Some(0), "{}", first.stderr);
+}
+
+#[test]
+fn removes_them_all_without_github() {
+    let machine = machine_with_two();
+    machine.github(REMOVAL, 403, "{}");
+    let refused = machine.run(&["remove", "me/App", "--all"]);
+    assert_eq!(refused.code, Some(1));
+    assert!(
+        refused
+            .stderr
+            .contains("runnerpad remove me/App --all --local"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(steps(&machine), [""; 0]);
+    let outcome = machine.run(&["remove", "me/App", "--all", "--local"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert!(!machine.folder("me__App").exists() && !machine.folder("2").exists());
+}
+
+#[test]
+fn an_unclear_choice_is_wrong_usage() {
+    let machine = machine();
+    for arguments in [
+        &["remove", "me/App", "--all", "--instance", "1"][..],
+        &["stop", "me/App", "--instance", "0"],
+        &["stop", "me/App", "--instance", "two"],
+    ] {
+        assert_eq!(machine.run(arguments).code, Some(2), "{arguments:?}");
+    }
 }

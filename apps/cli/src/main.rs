@@ -18,6 +18,7 @@ use std::{
 use clap::{Args, Parser, Subcommand};
 use error::CliError;
 use miette::MietteHandlerOpts;
+use remove::Choice;
 use runner::{Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome, current_repo, is_root};
 
@@ -52,8 +53,15 @@ enum Command {
     },
     #[command(about = "Unregister a runner and delete its folder, including its checkouts")]
     Remove {
-        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
-        repo: RepoName,
+        #[command(flatten)]
+        target: Target,
+        #[arg(
+            long,
+            hide = true,
+            conflicts_with = "instance",
+            help = "Remove every runner of this repo"
+        )]
+        all: bool,
         #[arg(
             long,
             help = "Skip GitHub, for a repo that is gone or that you cannot reach"
@@ -103,6 +111,14 @@ enum Command {
 struct Target {
     #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
     repo: RepoName,
+    #[arg(
+        long,
+        value_name = "NUMBER",
+        hide = true,
+        value_parser = clap::value_parser!(u32).range(1..),
+        help = "Choose one runner of a repo that has several"
+    )]
+    instance: Option<u32>,
 }
 
 fn main() -> ExitCode {
@@ -136,29 +152,34 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         }
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
-        Command::Remove { repo, local } => {
+        Command::Remove { target, all, local } => {
             platform()?;
+            let choice = match target.instance {
+                _ if *all => Choice::All,
+                Some(instance) => Choice::Instance(instance),
+                None => Choice::Only,
+            };
             if *local {
-                remove::run_local(&runner_home()?, repo)?;
+                remove::run_local(&runner_home()?, &target.repo, choice)?;
             } else {
-                remove::run(&runner_home()?, &github()?, repo)?;
+                remove::run(&runner_home()?, &github()?, &target.repo, choice)?;
             }
         }
         Command::Start(target) => {
             platform()?;
-            service::start(&runner_home()?, &target.repo)?;
+            service::start(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Run(target) => {
             platform()?;
-            match service::run(&runner_home()?, &target.repo)? {}
+            match service::run(&runner_home()?, &target.repo, target.instance)? {}
         }
         Command::Status(target) => {
             platform()?;
-            service::status(&runner_home()?, &target.repo)?;
+            service::status(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Stop(target) => {
             platform()?;
-            service::stop(&runner_home()?, &target.repo)?;
+            service::stop(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Up {
             repo,

@@ -53,12 +53,26 @@ pub enum CliError {
         help("make the repo private, or accept the risk with --allow-public")
     )]
     PublicRepo(RepoName),
-    #[error("there is no runner for {0}")]
+    #[error("there is no runner for {repo}{}", number(*instance))]
     #[diagnostic(
         code(runnerpad::no_runner),
-        help("see your runners with: runnerpad list, or add one with: runnerpad add {0}")
+        help("see your runners with: runnerpad list, or add one with: runnerpad add {repo}")
     )]
-    NoRunner(RepoName),
+    NoRunner {
+        repo: RepoName,
+        instance: Option<u32>,
+    },
+    #[error("{repo} has {count} runners: {instances}")]
+    #[diagnostic(
+        code(runnerpad::several_runners),
+        help("choose one with --instance NUMBER{other_choice}")
+    )]
+    SeveralRunners {
+        repo: RepoName,
+        count: usize,
+        instances: String,
+        other_choice: &'static str,
+    },
     #[error(transparent)]
     #[diagnostic(code(runnerpad::service), help("{}", service_help(_0)))]
     Service(#[from] ServiceError),
@@ -73,13 +87,17 @@ pub enum CliError {
         code(runnerpad::busy),
         help("wait for the job to finish, or cancel it on GitHub, then try again")
     )]
-    Busy(RepoName),
+    Busy(String),
     #[error("could not get permission from GitHub to remove the runner for {repo}")]
     #[diagnostic(
         code(runnerpad::removal_refused),
-        help("if the repo is gone or you lost access, use: runnerpad remove {repo} --local")
+        help("if the repo is gone or you lost access, use: runnerpad remove {arguments} --local")
     )]
-    RemovalRefused { repo: RepoName, source: GitHubError },
+    RemovalRefused {
+        repo: RepoName,
+        arguments: String,
+        source: GitHubError,
+    },
     #[error("no GitHub repo found in this folder")]
     #[diagnostic(
         code(runnerpad::no_repo),
@@ -113,6 +131,10 @@ pub enum CliError {
     #[error("could not write the output")]
     #[diagnostic(code(runnerpad::output))]
     Output(#[from] io::Error),
+}
+
+fn number(instance: Option<u32>) -> String {
+    instance.map_or_else(String::new, |instance| format!(" #{instance}"))
 }
 
 fn register_help(error: &RegisterError) -> String {

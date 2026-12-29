@@ -71,7 +71,9 @@ impl RunnerHome {
             .map_err(|source| RegisterError::NotDeleted {
                 path: runner.folder.clone(),
                 source,
-            })
+            })?;
+        remove_empty_parent(&runner.folder, runner.instance);
+        Ok(())
     }
 
     pub fn register(
@@ -94,9 +96,7 @@ impl RunnerHome {
             return Ok(());
         }
         remove_folder(&folder).map_err(failed)?;
-        if instance > 1 {
-            let _ = folder.parent().map(fs::remove_dir);
-        }
+        remove_empty_parent(&folder, instance);
         registered.map_err(failed)?;
         Err(RegisterError::Refused {
             library_script: self.library_script(),
@@ -141,6 +141,12 @@ fn host_name() -> Result<String, RegisterError> {
         Err(RegisterError::NoHostName)
     } else {
         Ok(name.to_owned())
+    }
+}
+
+fn remove_empty_parent(folder: &Path, instance: u32) {
+    if instance > 1 {
+        let _ = folder.parent().map(fs::remove_dir);
     }
 }
 
