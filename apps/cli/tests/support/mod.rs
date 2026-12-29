@@ -224,6 +224,15 @@ pub fn outcome(command: &mut Command) -> Outcome {
     }
 }
 
+#[cfg(unix)]
+pub fn host_name() -> String {
+    if cfg!(target_os = "macos") {
+        return "My-Mac".to_owned();
+    }
+    let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    name.trim().to_owned()
+}
+
 pub fn runners_path(repo: &str, page: u32) -> String {
     format!("/repos/{repo}/actions/runners?per_page=100&page={page}")
 }

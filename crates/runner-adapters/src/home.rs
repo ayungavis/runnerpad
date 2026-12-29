@@ -33,10 +33,19 @@ impl RunnerHome {
         &self.0
     }
 
-    pub fn find(&self, repo: &RepoName) -> Result<Option<InstalledRunner>, StoreError> {
-        Ok(self.installed()?.into_iter().find(|runner| {
-            runner.instance == 1 && runner.repo.folder().eq_ignore_ascii_case(&repo.folder())
-        }))
+    #[must_use]
+    pub fn folder(&self, repo: &RepoName, instance: u32) -> PathBuf {
+        let repos = self.0.join("repos");
+        match instance {
+            1 => repos.join(repo.folder()),
+            instance => repos.join(instance.to_string()).join(repo.folder()),
+        }
+    }
+
+    pub fn find_all(&self, repo: &RepoName) -> Result<Vec<InstalledRunner>, StoreError> {
+        let mut runners = self.installed()?;
+        runners.retain(|runner| runner.repo.folder().eq_ignore_ascii_case(&repo.folder()));
+        Ok(runners)
     }
 
     pub fn installed(&self) -> Result<Vec<InstalledRunner>, StoreError> {

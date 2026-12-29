@@ -79,6 +79,14 @@ enum Command {
         allow_public: bool,
         #[arg(
             long,
+            value_name = "NUMBER",
+            hide = true,
+            value_parser = clap::value_parser!(u8).range(1..=32),
+            help = "Have at least this many runners, so jobs can run at the same time"
+        )]
+        count: Option<u8>,
+        #[arg(
+            long,
             value_name = "SECONDS",
             default_value_t = 60,
             help = "How long to wait for the runner to come online"
@@ -155,21 +163,22 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Up {
             repo,
             allow_public,
+            count,
             timeout,
             json,
         } => {
             let platform = platform()?;
-            let timeout = Duration::from_secs(*timeout);
+            if count.is_some() && !is_scaling_on() {
+                return Err(CliError::Experimental);
+            }
+            let options = up::Options {
+                count: count.unwrap_or(1).into(),
+                allow_public: *allow_public,
+                timeout: Duration::from_secs(*timeout),
+                json: *json,
+            };
             let repo = repo.clone().or_else(current_repo).ok_or(CliError::NoRepo)?;
-            up::run(
-                &runner_home()?,
-                &github()?,
-                platform,
-                &repo,
-                *allow_public,
-                timeout,
-                *json,
-            )?;
+            up::run(&runner_home()?, &github()?, platform, &repo, options)?;
         }
         Command::Update => {
             let platform = platform()?;
@@ -196,6 +205,11 @@ fn platform() -> Result<Platform, CliError> {
     } else {
         Ok(platform)
     }
+}
+
+fn is_scaling_on() -> bool {
+    env::var("RUNNERPAD_EXPERIMENTAL")
+        .is_ok_and(|names| names.split(',').any(|name| name == "scaling"))
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {

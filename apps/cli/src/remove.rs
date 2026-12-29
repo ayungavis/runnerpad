@@ -8,7 +8,7 @@ use crate::{error::CliError, service};
 
 pub fn run(home: &RunnerHome, github: &GitHubApi, repo: &RepoName) -> Result<(), CliError> {
     let _lock = home.lock()?;
-    let runner = service::find(home, repo)?;
+    let runner = service::find(home, repo, 1)?;
     let token = removal_token(github, &runner)?;
     uninstall(&runner)?;
     if let Some(token) = token {
@@ -19,7 +19,7 @@ pub fn run(home: &RunnerHome, github: &GitHubApi, repo: &RepoName) -> Result<(),
 
 pub fn run_local(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
     let _lock = home.lock()?;
-    let runner = service::find(home, repo)?;
+    let runner = service::find(home, repo, 1)?;
     writeln!(
         io::stderr().lock(),
         "GitHub may still list this runner, and any job it is running will be cut off"

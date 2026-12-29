@@ -31,8 +31,8 @@ impl RunnerHome {
         self.path().join("dist/current/bin/installdependencies.sh")
     }
 
-    pub fn check_unused(&self, repo: &RepoName) -> Result<(), RegisterError> {
-        let folder = self.path().join("repos").join(repo.folder());
+    pub fn check_unused(&self, repo: &RepoName, instance: u32) -> Result<(), RegisterError> {
+        let folder = self.folder(repo, instance);
         let is_used = [".runner", ".credentials", ".service", "_work"]
             .iter()
             .any(|file| match folder.join(file).symlink_metadata() {
@@ -74,14 +74,19 @@ impl RunnerHome {
             })
     }
 
-    pub fn register(&self, repo: &RepoName, token: &SecretString) -> Result<(), RegisterError> {
-        self.check_unused(repo)?;
-        let folder = self.path().join("repos").join(repo.folder());
+    pub fn register(
+        &self,
+        repo: &RepoName,
+        instance: u32,
+        token: &SecretString,
+    ) -> Result<(), RegisterError> {
+        self.check_unused(repo, instance)?;
+        let folder = self.folder(repo, instance);
         let failed = |source| RegisterError::Folder {
             path: folder.clone(),
             source,
         };
-        let name = repo.runner_name(&host_name()?, 1);
+        let name = repo.runner_name(&host_name()?, instance);
         remove_folder(&folder).map_err(failed)?;
         let registered = copy_folder(&self.path().join("dist/current"), &folder)
             .and_then(|()| configure(&folder, repo, &name, token));
@@ -89,6 +94,9 @@ impl RunnerHome {
             return Ok(());
         }
         remove_folder(&folder).map_err(failed)?;
+        if instance > 1 {
+            let _ = folder.parent().map(fs::remove_dir);
+        }
         registered.map_err(failed)?;
         Err(RegisterError::Refused {
             library_script: self.library_script(),

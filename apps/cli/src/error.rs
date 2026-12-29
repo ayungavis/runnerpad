@@ -62,12 +62,12 @@ pub enum CliError {
     #[error(transparent)]
     #[diagnostic(code(runnerpad::service), help("{}", service_help(_0)))]
     Service(#[from] ServiceError),
-    #[error("the runner for {repo} did not stay running")]
+    #[error("the runner for {runner} did not stay running")]
     #[diagnostic(
         code(runnerpad::not_running),
         help("read the newest log in {}, then check with: runnerpad doctor", logs.display())
     )]
-    NotRunning { repo: RepoName, logs: PathBuf },
+    NotRunning { runner: String, logs: PathBuf },
     #[error("the runner for {0} is running a job")]
     #[diagnostic(
         code(runnerpad::busy),
@@ -86,18 +86,21 @@ pub enum CliError {
         help("run this inside a clone of a GitHub repo, or use: runnerpad up OWNER/REPO")
     )]
     NoRepo,
-    #[error("the runner for {0} is no longer registered on GitHub")]
-    #[diagnostic(
-        code(runnerpad::lost_registration),
-        help("runnerpad remove {0} --local (this deletes its checkouts), then: runnerpad up {0}")
-    )]
-    LostRegistration(RepoName),
-    #[error("the runner for {repo} did not come online in time")]
+    #[error("the runner for {runner} is no longer registered on GitHub")]
+    #[diagnostic(code(runnerpad::lost_registration), help("{fix}"))]
+    LostRegistration { runner: String, fix: String },
+    #[error("the runner for {runner} did not come online in time")]
     #[diagnostic(
         code(runnerpad::not_online),
         help("check with: runnerpad doctor, or read the newest log in {}", logs.display())
     )]
-    NotOnline { repo: RepoName, logs: PathBuf },
+    NotOnline { runner: String, logs: PathBuf },
+    #[error("--count is not ready yet")]
+    #[diagnostic(
+        code(runnerpad::experimental),
+        help("to try it, set RUNNERPAD_EXPERIMENTAL=scaling")
+    )]
+    Experimental,
     #[error("GitHub's runner app does not run as root")]
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,

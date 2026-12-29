@@ -118,10 +118,6 @@ pub fn check_visibility(repo: &RepoName, is_private: bool) -> Option<Check> {
 pub fn check_runner(report: &RunnerReport) -> Check {
     let runner = report.runner.title();
     let arguments = report.runner.arguments();
-    let count = match report.runner.instance {
-        1 => String::new(),
-        instance => format!(" --count {instance}"),
-    };
     match (report.status, report.service, &report.error) {
         (GitHubStatus::Online, ..) => Check::ok(format!("{runner} is online")),
         (_, _, Some(GitHubError::Unauthorized)) => Check::fail(
@@ -130,10 +126,7 @@ pub fn check_runner(report: &RunnerReport) -> Check {
         ),
         (GitHubStatus::NotRegistered | GitHubStatus::NotConfigured, ..) => Check::fail(
             format!("{runner} is not registered on GitHub"),
-            format!(
-                "runnerpad remove {arguments} --local (this deletes its checkouts), then: runnerpad up {}{count}",
-                report.runner.repo
-            ),
+            report.runner.register_again(),
         ),
         (GitHubStatus::Unknown, ..) => Check::fail(
             format!("{runner} could not be read on GitHub"),

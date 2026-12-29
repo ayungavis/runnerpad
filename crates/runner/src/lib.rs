@@ -12,5 +12,5 @@ pub use once::OncePerRepo;
 pub use repo::{InvalidRepoName, RepoName};
 pub use report::{
     GitHub, GitHubError, GitHubStatus, InstalledRunner, RegisteredRunner, RunnerReport,
-    ServiceManager, ServiceState, inspect, service_state,
+    ServiceManager, ServiceState, inspect, missing_instances, service_state,
 };

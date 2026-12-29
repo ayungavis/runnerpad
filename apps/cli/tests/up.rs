@@ -210,6 +210,7 @@ fn prints_only_json_for_agents() {
         "repo": "me/App",
         "status": "online",
         "runs_on": ["self-hosted", SYSTEM, "app"],
+        "runners": [{"instance": 1, "name": "mac-app", "status": "online"}],
     });
     assert_eq!(result, expected);
 }

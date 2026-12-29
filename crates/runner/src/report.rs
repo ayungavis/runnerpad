@@ -75,6 +75,27 @@ impl InstalledRunner {
             instance => format!("{} --instance {instance}", self.repo),
         }
     }
+
+    #[must_use]
+    pub fn register_again(&self) -> String {
+        let count = match self.instance {
+            1 => String::new(),
+            instance => format!(" --count {instance}"),
+        };
+        format!(
+            "runnerpad remove {} --local (this deletes its checkouts), then: runnerpad up {}{count}",
+            self.arguments(),
+            self.repo
+        )
+    }
+}
+
+#[must_use]
+pub fn missing_instances(present: &[u32], count: usize) -> Vec<u32> {
+    (1..)
+        .filter(|instance| !present.contains(instance))
+        .take(count.saturating_sub(present.len()))
+        .collect()
 }
 
 #[derive(Debug, Clone)]

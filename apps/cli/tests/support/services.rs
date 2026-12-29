@@ -65,6 +65,48 @@ pub fn fake_services_in(machine: &Machine, fake: &FakeServices, app: &Path) {
     fake_launchctl(machine);
 }
 
+pub fn fake_services_per_runner(machine: &Machine) {
+    let home = machine.home();
+    let running = home.join("running");
+    fs::create_dir_all(&running).unwrap();
+    let (home, running) = (home.display(), running.display());
+    if cfg!(target_os = "macos") {
+        let script = format!(
+            "read -r name < agent\n\
+             echo \"$1 $name\" >> '{home}/log'\n\
+             case \"$1\" in\n\
+             install) echo \"/agents/$name.plist\" > .service ;;\n\
+             start) : > '{running}'/\"$name\" ;;\n\
+             stop) /bin/rm -f '{running}'/\"$name\" ;;\n\
+             uninstall) /bin/rm -f .service ;;\n\
+             esac"
+        );
+        executable(&machine.home().join("dist/2.339.1/svc.sh"), &script);
+        machine.tool(
+            "launchctl",
+            &format!("[ -e '{running}'/\"$2\" ] || exit 113\necho '\"PID\" = 42;'"),
+        );
+        return;
+    }
+    let script = format!(
+        "shift\n\
+         unit=\"$HOME/.config/systemd/user/$2\"\n\
+         name=${{2#actions.runner.me-App.}}\n\
+         name=${{name%.service}}\n\
+         case \"$1\" in\n\
+         show)\n\
+           [ -e \"$unit\" ] && echo LoadState=loaded || echo LoadState=not-found\n\
+           [ -e '{running}'/\"$name\" ] && echo ActiveState=active || echo ActiveState=inactive ;;\n\
+         enable) echo \"install $name\" >> '{home}/log' ;;\n\
+         start) echo \"start $name\" >> '{home}/log'; : > '{running}'/\"$name\" ;;\n\
+         stop) echo \"stop $name\" >> '{home}/log'; /bin/rm -f '{running}'/\"$name\" ;;\n\
+         disable) echo \"uninstall $name\" >> '{home}/log' ;;\n\
+         esac"
+    );
+    machine.tool("systemctl", &script);
+    machine.tool("loginctl", "echo Linger=yes");
+}
+
 fn fake_systemd(machine: &Machine, fake: &FakeServices) {
     let script = format!(
         "[ \"$1\" = --user ] || exit 9\n\

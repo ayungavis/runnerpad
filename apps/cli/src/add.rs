@@ -2,6 +2,7 @@ use std::io::{self, Write};
 
 use runner::{GitHub, Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome};
+use secrecy::SecretString;
 
 use crate::{error::CliError, update};
 
@@ -13,9 +14,10 @@ pub fn run(
     allow_public: bool,
 ) -> Result<(), CliError> {
     let _lock = home.lock()?;
-    home.check_unused(repo)?;
+    home.check_unused(repo, 1)?;
     check_visibility(github, repo, allow_public)?;
-    register(home, github, platform, repo)?;
+    let token = prepare(home, github, platform, repo)?;
+    home.register(repo, 1, &token)?;
     let mut stdout = io::stdout().lock();
     writeln!(
         stdout,
@@ -38,17 +40,16 @@ pub fn check_visibility(
     }
 }
 
-pub fn register(
+pub fn prepare(
     home: &RunnerHome,
     github: &GitHubApi,
     platform: Platform,
     repo: &RepoName,
-) -> Result<(), CliError> {
+) -> Result<SecretString, CliError> {
     if !home.has_current_app() {
         update::install(home, github, platform)?;
     }
-    let token = github.registration_token(repo)?;
-    Ok(home.register(repo, &token)?)
+    Ok(github.registration_token(repo)?)
 }
 
 pub fn runs_on(platform: Platform, repo: &RepoName) -> [String; 3] {

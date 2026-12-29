@@ -5,7 +5,7 @@ mod support;
 
 use std::{fs, path::PathBuf};
 
-use support::{Machine, outcome, release::publish_app};
+use support::{Machine, host_name, outcome, release::publish_app};
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
 const SYSTEM: &str = if cfg!(target_os = "macos") {
@@ -14,14 +14,6 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
     "Linux"
 };
 const REGISTERS: &str = r#"echo "$*" > arguments; echo '{"agentName": "mac-app"}' > .runner"#;
-
-fn host_name() -> String {
-    if cfg!(target_os = "macos") {
-        return "My-Mac".to_owned();
-    }
-    let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
-    name.trim().to_owned()
-}
 
 fn machine_with(config: &str) -> Machine {
     let machine = Machine::new();
