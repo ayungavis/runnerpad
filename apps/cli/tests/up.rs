@@ -10,9 +10,8 @@ use std::{
 };
 
 use support::{
-    Machine,
-    launchd::{SERVICE_SCRIPT, calls, executable, fake_launchctl},
-    runner_entry, runners_body, runners_path,
+    Machine, runner_entry, runners_body, runners_path,
+    services::{SERVICE_SCRIPT, calls, executable, fake_launchctl},
 };
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";

@@ -6,11 +6,16 @@ use std::{
 
 use runner::{InstalledRunner, ServiceManager, ServiceState};
 
+use crate::systemd;
+
 #[derive(Debug)]
 pub struct SystemServices;
 
 impl ServiceManager for SystemServices {
     fn state(&self, service: &str) -> ServiceState {
+        if cfg!(target_os = "linux") {
+            return systemd::state(service);
+        }
         if !cfg!(target_os = "macos") {
             return ServiceState::Unknown;
         }
@@ -27,23 +32,46 @@ impl ServiceManager for SystemServices {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
-    #[error("the service script could not {action} the service")]
+    #[error("could not {action} the service")]
     Failed { action: &'static str },
     #[error("could not run {path}")]
     NoScript { path: PathBuf, source: io::Error },
+    #[error("could not write the service's files")]
+    NoFile { source: io::Error },
+    #[error("this session cannot reach systemd, which keeps the runner going")]
+    NoSystemd,
+    #[error("the runner is not registered on GitHub")]
+    NotRegistered,
 }
 
 impl SystemServices {
+    #[must_use]
+    pub fn keep_after_logout(&self) -> bool {
+        !cfg!(target_os = "linux") || systemd::keep_after_logout()
+    }
+
     pub fn install(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
-        run_script(runner, "install")
+        if cfg!(target_os = "linux") {
+            systemd::install(runner)
+        } else {
+            run_script(runner, "install")
+        }
     }
 
     pub fn start(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
-        run_script(runner, "start")
+        if cfg!(target_os = "linux") {
+            systemd::start(runner)
+        } else {
+            run_script(runner, "start")
+        }
     }
 
     pub fn stop(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
-        run_script(runner, "stop")
+        if cfg!(target_os = "linux") {
+            systemd::stop(runner)
+        } else {
+            run_script(runner, "stop")
+        }
     }
 
     pub fn uninstall(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {

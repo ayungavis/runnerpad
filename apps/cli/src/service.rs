@@ -22,6 +22,18 @@ pub fn start(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
 }
 
 pub fn ensure_running(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
+    start_service(home, repo)?;
+    if !SystemServices.keep_after_logout() {
+        writeln!(
+            io::stderr().lock(),
+            "warning: the runner stops when you log out. To keep it running and start it \
+             with the machine, run: sudo loginctl enable-linger $(whoami)"
+        )?;
+    }
+    Ok(())
+}
+
+fn start_service(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError> {
     let runner = find(home, repo)?;
     let state = service_state(&runner, &SystemServices);
     if state == ServiceState::Running {
@@ -33,8 +45,8 @@ pub fn ensure_running(home: &RunnerHome, repo: &RepoName) -> Result<(), CliError
     if state == ServiceState::Exited {
         SystemServices.stop(&runner)?;
     }
-    SystemServices.start(&runner)?;
     let runner = find(home, repo)?;
+    SystemServices.start(&runner)?;
     let is_running = || service_state(&runner, &SystemServices) == ServiceState::Running;
     if wait_until(START_SECONDS, is_running) {
         Ok(())

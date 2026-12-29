@@ -43,7 +43,7 @@ test-install: ## Test the installer
 test-rust: ## Test the Rust program
 	cargo test --workspace --locked
 
-test-service: ## Test a real Mac service; only for CI machines
+test-service: ## Test a real login service; only for CI machines
 	cargo test --locked -p cli --test real_service -- --ignored
 
 lint: lint-shell lint-rust layers deny ## Run every linter

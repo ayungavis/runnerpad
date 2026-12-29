@@ -10,9 +10,8 @@ use std::{
 };
 
 use support::{
-    Machine,
-    launchd::{SERVICE_SCRIPT, executable, fake_launchctl},
-    outcome, runner_entry, runners_path,
+    Machine, outcome, runner_entry, runners_path,
+    services::{SERVICE_SCRIPT, executable, fake_launchctl},
 };
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/remove-token";

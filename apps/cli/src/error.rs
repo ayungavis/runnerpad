@@ -59,10 +59,7 @@ pub enum CliError {
     )]
     NoRunner(RepoName),
     #[error(transparent)]
-    #[diagnostic(
-        code(runnerpad::service),
-        help("read the messages above, then check with: runnerpad doctor")
-    )]
+    #[diagnostic(code(runnerpad::service), help("{}", service_help(_0)))]
     Service(#[from] ServiceError),
     #[error("the runner for {repo} did not stay running")]
     #[diagnostic(
@@ -127,5 +124,15 @@ fn register_help(error: &RegisterError) -> String {
         _ => "fix the problem and run the same command again, \
               or check your runners with: runnerpad doctor"
             .to_owned(),
+    }
+}
+
+fn service_help(error: &ServiceError) -> &'static str {
+    match error {
+        ServiceError::NoSystemd => {
+            "log in as this user over SSH or at the console, then try again; \
+             in a container, use: runnerpad run OWNER/REPO"
+        }
+        _ => "read the messages above, then check with: runnerpad doctor",
     }
 }

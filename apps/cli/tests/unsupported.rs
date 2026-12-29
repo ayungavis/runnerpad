@@ -41,7 +41,7 @@ fn commands_stop_before_changing_anything() {
 #[test]
 fn unfinished_commands_stay_off_in_the_linux_experiment() {
     let machine = Machine::new();
-    for arguments in &COMMANDS[2..] {
+    for arguments in &COMMANDS[2..5] {
         assert_unsupported(&machine, &mut machine.command(arguments));
     }
 }

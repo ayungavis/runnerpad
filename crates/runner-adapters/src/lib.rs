@@ -7,6 +7,7 @@ mod lock;
 mod login;
 mod registration;
 mod service;
+mod systemd;
 mod user;
 
 pub use app::AppError;

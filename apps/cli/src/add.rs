@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use runner::{GitHub, Platform, RepoName};
-use runner_adapters::{GitHubApi, RunnerHome, is_root};
+use runner_adapters::{GitHubApi, RunnerHome};
 
 use crate::{error::CliError, update};
 
@@ -12,9 +12,6 @@ pub fn run(
     repo: &RepoName,
     allow_public: bool,
 ) -> Result<(), CliError> {
-    if is_root() {
-        return Err(CliError::Root);
-    }
     let _lock = home.lock()?;
     home.check_unused(repo)?;
     check_visibility(github, repo, allow_public)?;

@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 use std::{
@@ -8,6 +8,31 @@ use std::{
 };
 
 use tempfile::TempDir;
+
+fn write_service_script(folder: &Path) {
+    let template = fs::read_to_string(folder.join("bin/darwin.svc.sh.template")).unwrap();
+    let name = format!("actions.runner.runnerpad-test.{}", std::process::id());
+    let script = template
+        .replace("{{SvcNameVar}}", &name)
+        .replace("{{SvcDescription}}", "runnerpad test");
+    fs::write(folder.join("svc.sh"), script).unwrap();
+    let executable = Command::new("/bin/chmod")
+        .arg("+x")
+        .arg(folder.join("svc.sh"))
+        .status();
+    assert!(executable.unwrap().success());
+}
+
+fn systemctl(arguments: &[&str]) -> bool {
+    let user = Command::new("id").arg("-u").output().unwrap().stdout;
+    let user = String::from_utf8(user).unwrap();
+    Command::new("systemctl")
+        .arg("--user")
+        .args(arguments)
+        .env("XDG_RUNTIME_DIR", format!("/run/user/{}", user.trim()))
+        .status()
+        .is_ok_and(|status| status.success())
+}
 
 struct RealRunner {
     home: TempDir,
@@ -34,17 +59,9 @@ impl RealRunner {
             "#!/bin/sh\nexec /bin/sleep 600\n",
         )
         .unwrap();
-        let template = fs::read_to_string(folder.join("bin/darwin.svc.sh.template")).unwrap();
-        let name = format!("actions.runner.runnerpad-test.{}", std::process::id());
-        let script = template
-            .replace("{{SvcNameVar}}", &name)
-            .replace("{{SvcDescription}}", "runnerpad test");
-        fs::write(folder.join("svc.sh"), script).unwrap();
-        let executable = Command::new("/bin/chmod")
-            .arg("+x")
-            .arg(folder.join("svc.sh"))
-            .status();
-        assert!(executable.unwrap().success());
+        if cfg!(target_os = "macos") {
+            write_service_script(&folder);
+        }
         runner
     }
 
@@ -56,6 +73,9 @@ impl RealRunner {
         Command::new(env!("CARGO_BIN_EXE_runnerpad"))
             .args(arguments)
             .env("RUNNERPAD_HOME", self.home.path())
+            .env("RUNNERPAD_EXPERIMENTAL", "linux")
+            .env_remove("XDG_RUNTIME_DIR")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .output()
             .unwrap()
     }
@@ -76,17 +96,44 @@ impl RealRunner {
 
 impl Drop for RealRunner {
     fn drop(&mut self) {
-        if self.folder().join(".service").exists() {
+        if !self.folder().join(".service").exists() {
+            return;
+        }
+        if cfg!(target_os = "macos") {
             let _ = Command::new("./svc.sh")
                 .arg("uninstall")
                 .current_dir(self.folder())
                 .status();
+        } else {
+            let file = service_file(&self.folder());
+            systemctl(&["disable", "--now", &service_name(&file)]);
+            let _ = fs::remove_file(file);
+            systemctl(&["daemon-reload"]);
         }
     }
 }
 
-fn plist(folder: &Path) -> PathBuf {
-    PathBuf::from(fs::read_to_string(folder.join(".service")).unwrap().trim())
+fn service_file(folder: &Path) -> PathBuf {
+    let written = fs::read_to_string(folder.join(".service")).unwrap();
+    env::home_dir()
+        .unwrap()
+        .join(".config/systemd/user")
+        .join(written.trim())
+}
+
+fn service_name(file: &Path) -> String {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    name.trim_end_matches(".plist").to_owned()
+}
+
+fn crash(service: &str) {
+    let crashed = if cfg!(target_os = "macos") {
+        let stopped = Command::new("launchctl").args(["stop", service]).status();
+        stopped.unwrap().success()
+    } else {
+        systemctl(&["kill", "--signal=SIGKILL", service])
+    };
+    assert!(crashed);
 }
 
 #[test]
@@ -98,7 +145,7 @@ fn controls_a_real_service() {
 
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
-    assert!(plist(&runner.folder()).is_file());
+    assert!(service_file(&runner.folder()).is_file());
 
     runner.succeeds(&["stop", "me/App"]);
     assert_eq!(runner.state(), "stopped");
@@ -106,10 +153,7 @@ fn controls_a_real_service() {
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
 
-    let label = plist(&runner.folder());
-    let label = label.file_stem().unwrap().to_str().unwrap();
-    let stopped = Command::new("launchctl").args(["stop", label]).status();
-    assert!(stopped.unwrap().success());
+    crash(&service_name(&service_file(&runner.folder())));
     for _ in 0..100 {
         if runner.state() == "exited" {
             break;
@@ -120,11 +164,17 @@ fn controls_a_real_service() {
 
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
-    let service = plist(&runner.folder());
+    if cfg!(target_os = "macos") {
+        remove(&runner);
+    }
+}
+
+fn remove(runner: &RealRunner) {
+    let service = service_file(&runner.folder());
     runner.succeeds(&["remove", "me/App", "--local"]);
     assert!(!service.exists());
     assert!(!runner.folder().exists());
-    let label = service.file_stem().unwrap().to_str().unwrap();
-    let listed = Command::new("launchctl").args(["list", label]).output();
+    let label = service_name(&service);
+    let listed = Command::new("launchctl").args(["list", &label]).output();
     assert!(!listed.unwrap().status.success());
 }

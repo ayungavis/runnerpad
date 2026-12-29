@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
@@ -11,9 +11,8 @@ use std::{
 };
 
 use support::{
-    Machine, Outcome,
-    launchd::{SERVICE_SCRIPT, calls, executable, fake_launchctl},
-    outcome,
+    Machine, Outcome, outcome,
+    services::{FakeServices, calls, executable, fake_services},
 };
 
 fn write_script(machine: &Machine, name: &str, script: &str) {
@@ -23,8 +22,9 @@ fn write_script(machine: &Machine, name: &str, script: &str) {
 fn machine_with_runner() -> Machine {
     let machine = Machine::new();
     machine.install("me__App", "mac-app");
-    write_script(&machine, "svc.sh", SERVICE_SCRIPT);
-    fake_launchctl(&machine);
+    fs::create_dir(machine.folder("me__App").join("bin")).unwrap();
+    write_script(&machine, "bin/runsvc.sh", ":");
+    fake_services(&machine, &FakeServices::default());
     machine
 }
 
@@ -73,11 +73,11 @@ fn start_restarts_a_service_that_exited() {
 #[test]
 fn start_reports_a_script_that_fails() {
     let machine = machine_with_runner();
-    write_script(
-        &machine,
-        "svc.sh",
-        "echo 'plist already exists' >&2; exit 1",
-    );
+    let fake = FakeServices {
+        install: "echo 'already exists' >&2; exit 1",
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     let outcome = machine.run(&["start", "me/App"]);
     assert_eq!(outcome.code, Some(1));
     assert!(
@@ -85,17 +85,17 @@ fn start_reports_a_script_that_fails() {
         "{}",
         outcome.stderr
     );
-    assert!(outcome.stderr.contains("plist already exists"));
+    assert!(outcome.stderr.contains("already exists"));
 }
 
 #[test]
 fn start_reports_a_runner_that_does_not_stay_up() {
     let machine = machine_with_runner();
-    write_script(
-        &machine,
-        "svc.sh",
-        &SERVICE_SCRIPT.replace(": > running", ":"),
-    );
+    let fake = FakeServices {
+        start: ": > loaded",
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     let outcome = machine.run(&["start", "me/App"]);
     assert_eq!(outcome.code, Some(1), "{}", outcome.stdout);
     assert_eq!(outcome.stdout, "");
@@ -139,7 +139,11 @@ fn stop_does_nothing_when_the_service_is_not_loaded() {
 fn stop_reports_a_service_that_keeps_running() {
     let machine = machine_with_runner();
     machine.run(&["start", "me/App"]);
-    write_script(&machine, "svc.sh", ":");
+    let fake = FakeServices {
+        stop: ":",
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     let outcome = machine.run(&["stop", "me/App"]);
     assert_eq!(outcome.code, Some(1), "{}", outcome.stdout);
     assert!(
@@ -188,7 +192,11 @@ fn stops_while_another_command_is_changing_runners() {
 fn stop_waits_for_the_runner_to_shut_down() {
     let machine = machine_with_runner();
     machine.run(&["start", "me/App"]);
-    write_script(&machine, "svc.sh", "(/bin/sleep 1; /bin/rm loaded) &");
+    let fake = FakeServices {
+        stop: "(/bin/sleep 1; /bin/rm loaded running) &",
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
     let outcome = machine.run(&["stop", "me/App"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
 }

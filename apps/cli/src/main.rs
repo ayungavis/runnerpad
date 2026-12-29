@@ -19,7 +19,7 @@ use clap::{Args, Parser, Subcommand};
 use error::CliError;
 use miette::MietteHandlerOpts;
 use runner::{Platform, RepoName};
-use runner_adapters::{GitHubApi, RunnerHome, current_repo};
+use runner_adapters::{GitHubApi, RunnerHome, current_repo, is_root};
 
 #[derive(Debug, Parser)]
 #[command(name = "runnerpad", version, about)]
@@ -137,19 +137,19 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             }
         }
         Command::Start(target) => {
-            require_services()?;
+            platform()?;
             service::start(&runner_home()?, &target.repo)?;
         }
         Command::Run(target) => {
-            require_services()?;
+            platform()?;
             match service::run(&runner_home()?, &target.repo)? {}
         }
         Command::Status(target) => {
-            require_services()?;
+            platform()?;
             service::status(&runner_home()?, &target.repo)?;
         }
         Command::Stop(target) => {
-            require_services()?;
+            platform()?;
             service::stop(&runner_home()?, &target.repo)?;
         }
         Command::Up {
@@ -186,7 +186,12 @@ fn platform() -> Result<Platform, CliError> {
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
         Ok(Platform::MacX64)
     } else {
-        linux_experiment().ok_or(CliError::Unsupported)
+        let platform = linux_experiment().ok_or(CliError::Unsupported)?;
+        if is_root() {
+            Err(CliError::Root)
+        } else {
+            Ok(platform)
+        }
     }
 }
 

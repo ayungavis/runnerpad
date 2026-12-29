@@ -4,10 +4,10 @@
     reason = "test support shared by several test files"
 )]
 
-#[cfg(target_os = "macos")]
-pub mod launchd;
 #[cfg(unix)]
 pub mod release;
+#[cfg(unix)]
+pub mod services;
 
 use std::{
     collections::HashMap,
@@ -103,10 +103,28 @@ impl Machine {
         symlink("2.339.1", self.home().join("dist/current")).unwrap();
     }
 
+    pub fn user_home(&self) -> PathBuf {
+        self.root.path().join("user home")
+    }
+
+    pub fn units(&self) -> PathBuf {
+        self.user_home().join(".config/systemd/user")
+    }
+
     pub fn install_service(&self, folder: &str) {
         fs::write(
             self.folder(folder).join(".service"),
-            "/Users/me/Library/LaunchAgents/actions.runner.me-App.mac-app.plist\n",
+            if cfg!(target_os = "linux") {
+                "actions.runner.me-App.mac-app.service\n"
+            } else {
+                "/Users/me/Library/LaunchAgents/actions.runner.me-App.mac-app.plist\n"
+            },
+        )
+        .unwrap();
+        fs::create_dir_all(self.units()).unwrap();
+        fs::write(
+            self.units().join("actions.runner.me-App.mac-app.service"),
+            "",
         )
         .unwrap();
     }
@@ -161,6 +179,7 @@ impl Machine {
         command
             .args(arguments)
             .env("PATH", self.tools())
+            .env("HOME", self.user_home())
             .env("RUNNERPAD_HOME", self.home())
             .env("GITHUB_API_URL", &self.api_url)
             .env("GH_TOKEN", "good-token")
@@ -173,7 +192,7 @@ impl Machine {
         outcome(&mut self.command(arguments))
     }
 
-    fn tools(&self) -> PathBuf {
+    pub fn tools(&self) -> PathBuf {
         Path::join(self.root.path(), "tools")
     }
 }
