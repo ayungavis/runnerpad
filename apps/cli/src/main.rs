@@ -42,10 +42,7 @@ enum Command {
         )]
         allow_public: bool,
     },
-    #[command(
-        hide = true,
-        about = "Delete the checkouts and build files of idle runners"
-    )]
+    #[command(about = "Delete the checkouts and build files of idle runners")]
     Clean {
         #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
         repo: Option<RepoName>,
@@ -76,7 +73,6 @@ enum Command {
         target: Target,
         #[arg(
             long,
-            hide = true,
             conflicts_with = "instance",
             help = "Remove every runner of this repo"
         )]
@@ -107,7 +103,6 @@ enum Command {
         #[arg(
             long,
             value_name = "NUMBER",
-            hide = true,
             value_parser = clap::value_parser!(u8).range(1..=32),
             help = "Have at least this many runners, so jobs can run at the same time"
         )]
@@ -133,7 +128,6 @@ struct Target {
     #[arg(
         long,
         value_name = "NUMBER",
-        hide = true,
         value_parser = clap::value_parser!(u32).range(1..),
         help = "Choose one runner of a repo that has several"
     )]
@@ -175,7 +169,6 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             dry_run,
         } => {
             platform()?;
-            require_scaling("clean")?;
             clean::run(
                 &runner_home()?,
                 &github()?,
@@ -223,9 +216,6 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             json,
         } => {
             let platform = platform()?;
-            if count.is_some() {
-                require_scaling("--count")?;
-            }
             let options = up::Options {
                 count: count.unwrap_or(1).into(),
                 allow_public: *allow_public,
@@ -260,13 +250,6 @@ fn platform() -> Result<Platform, CliError> {
     } else {
         Ok(platform)
     }
-}
-
-fn require_scaling(feature: &'static str) -> Result<(), CliError> {
-    env::var("RUNNERPAD_EXPERIMENTAL")
-        .is_ok_and(|names| names.split(',').any(|name| name == "scaling"))
-        .then_some(())
-        .ok_or(CliError::Experimental(feature))
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {

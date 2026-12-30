@@ -2,9 +2,9 @@
 
 [![check](https://github.com/ayungavis/runnerpad/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/ayungavis/runnerpad/actions/workflows/check.yml)
 
-Set up and manage self-hosted GitHub Actions runners on your own Mac or Linux machine, with one runner per repo. Windows support is planned.
+Set up and manage self-hosted GitHub Actions runners on your own Mac or Linux machine, with one or more runners per repo. Windows support is planned.
 
-GitHub's runner app serves one repo per copy on a personal account. `runnerpad` downloads the app, verifies it, and registers, starts and removes a separate copy for each repo.
+GitHub's runner app serves one repo per copy on a personal account. `runnerpad` downloads the app, verifies it, and registers, starts and removes a separate copy for each runner.
 
 ## Requirements
 
@@ -47,6 +47,19 @@ On Linux, the label is `Linux` instead of `macOS`.
 
 It is safe to run again. If something goes wrong, `runnerpad doctor` names the problem and the command that fixes it.
 
+### Run several jobs at once
+
+A runner takes one job at a time, so other jobs for the same repo wait. To run two at once:
+
+```bash
+runnerpad up OWNER/REPO --count 2
+```
+
+Your workflow stays the same, because GitHub gives each job to a free runner. `--count` adds runners but never removes any. Extra runners are numbered: `runnerpad list` shows the second one as `OWNER/REPO #2`, and `--instance 2` chooses it.
+
+- **Jobs share the machine.** Two jobs that use the same port, database, simulator or global cache can disturb each other.
+- **More isn't always faster.** The runners share the processor, memory and disk, so start with two.
+
 ### On a Linux server
 
 1. Create a separate user for the runners, without `sudo` rights, and log in as that user over SSH. `runnerpad` refuses to run as root.
@@ -67,8 +80,8 @@ Open your project in your coding agent and paste:
 Set up a self-hosted GitHub Actions runner for this repo using
 https://github.com/ayungavis/runnerpad. Read its README first and
 follow the quick start, then run `runnerpad up` and `runnerpad doctor`.
-Show me the workflow change before editing. Never use --allow-public or
-`runnerpad remove` without asking me.
+Show me the workflow change before editing. Never use --allow-public,
+`runnerpad remove` or `runnerpad clean` without asking me.
 ```
 
 For scripts, `up`, `list` and `doctor` accept `--json`. No command asks questions. Results go to stdout and messages to stderr. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
@@ -77,18 +90,19 @@ For scripts, `up`, `list` and `doctor` accept `--json`. No command asks question
 
 | Command | What it does |
 | --- | --- |
-| `runnerpad up [OWNER/REPO]` | Add the runner if missing, start it and wait until it is online. Defaults to the current folder's repo |
+| `runnerpad up [OWNER/REPO]` | Add a runner if there is none, start the repo's runners and wait until they are online. Defaults to the current folder's repo. `--count 2` makes sure there are at least two |
 | `runnerpad doctor` | Check this machine and every runner, and print how to fix problems |
 | `runnerpad list` | Show every runner, its state on GitHub, its service and its disk use |
-| `runnerpad add OWNER/REPO` | Only register a runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |
-| `runnerpad start OWNER/REPO` | Install the service if needed, then start it |
-| `runnerpad stop OWNER/REPO` | Stop the service |
-| `runnerpad run OWNER/REPO` | Run in this terminal instead of as a service (Ctrl-C to stop) |
-| `runnerpad status OWNER/REPO` | Show the service's state |
-| `runnerpad remove OWNER/REPO` | Unregister the runner and delete its folder, including its checkouts. Refused while a job is running |
+| `runnerpad add OWNER/REPO` | Only register the first runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |
+| `runnerpad start OWNER/REPO` | Install the services if needed, then start them |
+| `runnerpad stop OWNER/REPO` | Stop the services |
+| `runnerpad run OWNER/REPO` | Run one runner in this terminal instead of as a service (Ctrl-C to stop) |
+| `runnerpad status OWNER/REPO` | Show the state of the services |
+| `runnerpad remove OWNER/REPO` | Unregister a runner and delete its folder, including its checkouts. With several, choose one with `--instance` or all with `--all`. Refused while a job is running |
+| `runnerpad clean [OWNER/REPO]` | Free disk space: delete the checkouts, build files and downloaded tools of idle runners. `--dry-run` only shows the sizes |
 | `runnerpad update` | Download the newest runner app for future runners; existing ones update themselves |
 
-`runnerpad help COMMAND` shows every option.
+`start`, `stop` and `status` act on every runner of the repo, or on one with `--instance`. `runnerpad help COMMAND` shows every option.
 
 | Variable | What it does |
 | --- | --- |
@@ -124,7 +138,8 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 | `you lack admin access` | Check that your GitHub login has admin access to the repo |
 | The repo was deleted, or you lost access | Run `runnerpad remove OWNER/REPO --local` to clean up only this machine |
 | `list` says `not_registered` | Run `runnerpad remove OWNER/REPO`, which deletes its checkouts, then `runnerpad up OWNER/REPO` |
-| A job fails for no clear reason | Read the logs in `~/.runnerpad/repos/OWNER__REPO/_diag/` |
+| The disk is filling up | Run `runnerpad clean --dry-run` to see what it would free, then `runnerpad clean`. The next jobs are slower, because they download everything again |
+| A job fails for no clear reason | Read the logs in the `_diag` folder of that runner, for example `~/.runnerpad/repos/OWNER__REPO/_diag/` |
 
 ## How it works
 
@@ -132,6 +147,7 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 ~/.runnerpad/
   dist/<version>/      clean copies of GitHub's runner app; dist/current is the newest
   repos/OWNER__REPO/   one registered runner: its app, credentials, logs and checkouts
+  repos/2/OWNER__REPO/ the second runner of the same repo
 ```
 
 Downloads are checked against the SHA-256 digest GitHub publishes for each release. On a Mac, each runner is a login service, so it starts when you log in. On Linux, it is a systemd user service, so it starts with the machine once linger is on. The services point to `~/.runnerpad`, so moving that folder breaks them.
@@ -144,7 +160,7 @@ I wanted that to be one command, and I wanted problems to be easy to spot. One o
 
 A few choices shaped it:
 
-- **One runner per repo.** Each has its own registration, workspace and logs, so one can be removed without touching the others.
+- **A separate copy for every runner.** Each has its own registration, workspace and logs, so one can be removed without touching the others.
 - **Safe by default.** Public repos are refused unless you explicitly accept the risk, and downloads are verified before use.
 - **Safe to retry.** Failed downloads and registrations clean up after themselves, and `runnerpad up` can be run again.
 - **One small program.** It started as a Bash script. I moved it to Rust so the same tool could support Linux, with Windows planned.

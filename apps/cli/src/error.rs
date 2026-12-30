@@ -125,12 +125,6 @@ pub enum CliError {
         )
     )]
     NotCleaned(usize),
-    #[error("{0} is not ready yet")]
-    #[diagnostic(
-        code(runnerpad::experimental),
-        help("to try it, set RUNNERPAD_EXPERIMENTAL=scaling")
-    )]
-    Experimental(&'static str),
     #[error("GitHub's runner app does not run as root")]
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,

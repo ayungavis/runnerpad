@@ -6,9 +6,9 @@
 
 - Never read, print or copy `.credentials*`, `.env` or `.runner` files in `repos/`. They belong to live runners.
 - Never edit or delete anything in `repos/` by hand.
-- Ask the user before using `--allow-public` or `runnerpad remove`. The first lets strangers' pull requests reach this machine; the second deletes checkouts.
+- Ask the user before using `--allow-public`, `runnerpad remove` or `runnerpad clean`. The first lets strangers' pull requests reach this machine; the others delete checkouts.
 - Never test against real runners. The tests use a fake GitHub and temporary folders. Never run `make test-service` outside CI; it installs a real service.
-- `runnerpad list` and `runnerpad doctor` are read-only and safe to run.
+- `runnerpad list`, `runnerpad doctor` and `runnerpad clean --dry-run` are read-only and safe to run.
 
 ## Changing the code
 

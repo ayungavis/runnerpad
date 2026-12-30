@@ -1,8 +1,6 @@
 use std::fs;
 
-use super::{
-    Machine, Outcome, host_name, outcome, runner_entry, services::fake_services_per_runner,
-};
+use super::{Machine, Outcome, host_name, runner_entry, services::fake_services_per_runner};
 
 pub const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
 pub const REMOVAL: &str = "POST /repos/me/App/actions/runners/remove-token";
@@ -52,11 +50,7 @@ echo "register $2" >> "$log""#
 
 pub fn up(machine: &Machine, arguments: &[&str]) -> Outcome {
     let arguments = [&["up", "me/App"], arguments].concat();
-    outcome(
-        machine
-            .command(&arguments)
-            .env("RUNNERPAD_EXPERIMENTAL", "scaling"),
-    )
+    machine.run(&arguments)
 }
 
 pub fn steps(machine: &Machine) -> Vec<String> {

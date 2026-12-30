@@ -10,7 +10,7 @@ use std::{
 };
 
 use support::{
-    Machine, Outcome, executable, outcome, runner_entry,
+    Machine, Outcome, executable, runner_entry,
     scaling::{machine_with_two, name, on_github, step, steps},
 };
 
@@ -38,11 +38,7 @@ fn machine_with_checkouts() -> Machine {
 
 fn clean(machine: &Machine, arguments: &[&str]) -> Outcome {
     let arguments = [&["clean"], arguments].concat();
-    outcome(
-        machine
-            .command(&arguments)
-            .env("RUNNERPAD_EXPERIMENTAL", "scaling"),
-    )
+    machine.run(&arguments)
 }
 
 fn is_empty(folder: &Path) -> bool {
@@ -248,20 +244,6 @@ fn needs_a_repo_to_choose_a_runner() {
     assert_eq!(clean(&machine, &["--instance", "2"]).code, Some(2));
     let missing = clean(&machine, &["me/Other"]);
     assert!(missing.stderr.contains("there is no runner for me/Other"));
-}
-
-#[test]
-fn is_off_until_it_is_finished() {
-    let machine = machine_with_checkouts();
-    let outcome = machine.run(&["clean"]);
-    assert_eq!(outcome.code, Some(1));
-    assert!(
-        outcome.stderr.contains("clean is not ready yet"),
-        "{}",
-        outcome.stderr
-    );
-    assert!(work(&machine, 1).join("App/build").is_file());
-    assert!(!machine.run(&["--help"]).stdout.contains("clean"));
 }
 
 #[test]

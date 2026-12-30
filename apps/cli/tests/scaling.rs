@@ -7,7 +7,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 use support::{
-    executable, outcome, runner_entry, runners_path,
+    executable, runner_entry, runners_path,
     scaling::{REMOVAL, TOKEN, machine, machine_with_two, name, on_github, step, steps, up},
 };
 
@@ -131,11 +131,7 @@ fn names_a_lost_runner_and_adds_nothing() {
 fn keeps_the_spelling_of_the_first_runner() {
     let machine = machine();
     up(&machine, &[]);
-    let outcome = outcome(
-        machine
-            .command(&["up", "ME/app", "--count", "2"])
-            .env("RUNNERPAD_EXPERIMENTAL", "scaling"),
-    );
+    let outcome = machine.run(&["up", "ME/app", "--count", "2"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
     let folder = fs::read_dir(machine.folder("2")).unwrap().next().unwrap();
     assert_eq!(folder.unwrap().file_name(), "me__App");
@@ -155,20 +151,6 @@ fn lists_every_runner_in_json() {
             {"instance": 2, "name": name(2), "status": "online"},
         ])
     );
-}
-
-#[test]
-fn is_off_until_it_is_finished() {
-    let machine = machine();
-    let outcome = machine.run(&["up", "me/App", "--count", "2"]);
-    assert_eq!(outcome.code, Some(1));
-    assert!(
-        outcome.stderr.contains("RUNNERPAD_EXPERIMENTAL=scaling"),
-        "{}",
-        outcome.stderr
-    );
-    assert!(!machine.folder("me__App").exists());
-    assert!(!machine.run(&["up", "--help"]).stdout.contains("--count"));
 }
 
 #[test]
@@ -372,4 +354,23 @@ fn an_unclear_choice_is_wrong_usage() {
     ] {
         assert_eq!(machine.run(arguments).code, Some(2), "{arguments:?}");
     }
+}
+
+#[test]
+fn help_explains_how_to_use_several_runners() {
+    let machine = machine();
+    for (command, option) in [
+        ("up", "--count"),
+        ("start", "--instance"),
+        ("stop", "--instance"),
+        ("status", "--instance"),
+        ("run", "--instance"),
+        ("remove", "--instance"),
+        ("remove", "--all"),
+        ("clean", "--instance"),
+    ] {
+        let help = machine.run(&[command, "--help"]).stdout;
+        assert!(help.contains(option), "{command}: {help}");
+    }
+    assert!(machine.run(&["--help"]).stdout.contains("  clean "));
 }
