@@ -109,7 +109,7 @@ For scripts, `up`, `list` and `doctor` accept `--json`. No command asks question
 | `RUNNERPAD_HOME` | Folder that holds the runners. Defaults to `~/.runnerpad` |
 | `GH_TOKEN` | GitHub token to use instead of the GitHub CLI's login |
 
-To update `runnerpad` itself, run the install command again. To uninstall it, remove each runner with `runnerpad remove`, then delete `~/.local/bin/runnerpad` and `~/.runnerpad`.
+To update `runnerpad` itself, run the install command again, then `runnerpad doctor`, which tells you if your runners need an update too. To uninstall it, remove each runner with `runnerpad remove`, then delete `~/.local/bin/runnerpad` and `~/.runnerpad`.
 
 ## Security
 
@@ -131,6 +131,7 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 | --- | --- |
 | Anything looks wrong | Run `runnerpad doctor` and follow its fixes |
 | Jobs stay queued | Check the labels in `runs-on`. On a Mac, also wake it and make sure you are logged in |
+| `doctor` says a runner does not restart by itself | An older version set it up. Run `runnerpad up OWNER/REPO` |
 | Runners go offline when the Mac is idle | It went to sleep. To keep it awake while plugged in, run `sudo pmset -c sleep 0` |
 | A Linux runner stops when you log out | Run `sudo loginctl enable-linger your-runner-user` |
 | `this session cannot reach systemd` | Log in as that user over SSH instead of using `su` or `sudo -u` |
@@ -151,6 +152,8 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 ```
 
 Downloads are checked against the SHA-256 digest GitHub publishes for each release. On a Mac, each runner is a login service, so it starts when you log in. On Linux, it is a systemd user service, so it starts with the machine once linger is on. The services point to `~/.runnerpad`, so moving that folder breaks them.
+
+GitHub's runner app sometimes shuts itself down for good, for example after the machine sleeps. Your system then starts it again within about a minute. A runner you stop with `runnerpad stop` stays stopped until you start it, or until you next log in on a Mac or restart a Linux machine.
 
 ## Why I built this
 
