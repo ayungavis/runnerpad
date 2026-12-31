@@ -99,7 +99,9 @@ fn is_app(folder: &Path) -> bool {
 }
 
 pub(crate) fn remove_folder(path: &Path) -> io::Result<()> {
-    let removed = fs::remove_dir_all(path).or_else(|error| {
+    let removed = fs::remove_dir_all(path);
+    #[cfg(unix)]
+    let removed = removed.or_else(|error| {
         if error.kind() == io::ErrorKind::PermissionDenied {
             unlock_folders(path)?;
             fs::remove_dir_all(path)
@@ -126,11 +128,6 @@ fn unlock_folders(folder: &Path) -> io::Result<()> {
             pending.push(entry?.path());
         }
     }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn unlock_folders(_folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
