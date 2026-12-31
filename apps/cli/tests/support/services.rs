@@ -15,6 +15,22 @@ pub fn fake_launchctl(machine: &Machine) {
     );
 }
 
+fn write_plist(service: &str) -> String {
+    format!(
+        "agents=\"$HOME/Library/LaunchAgents\"; /bin/mkdir -p \"$agents\"\n\
+         echo '<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\">\n\
+           <dict>\n\
+             <key>EnvironmentVariables</key>\n\
+             <dict>\n\
+               <key>ACTIONS_RUNNER_SVC</key>\n\
+               <string>1</string>\n\
+             </dict>\n\
+           </dict>\n\
+         </plist>' > \"$agents/{service}.plist\"\n\
+         echo \"$agents/{service}.plist\" > .service"
+    )
+}
+
 pub fn calls(machine: &Machine) -> Vec<String> {
     fs::read_to_string(machine.folder("me__App").join("calls"))
         .unwrap_or_default()
@@ -53,13 +69,17 @@ pub fn fake_services_in(machine: &Machine, fake: &FakeServices, app: &Path) {
     let script = format!(
         "echo \"$1\" >> '{}'\n\
          case \"$1\" in\n\
-         install) {}; echo /agents/actions.runner.me-App.mac-app.plist > .service ;;\n\
+         install) {}; {} ;;\n\
          start) {} ;;\n\
          stop) {} ;;\n\
          uninstall) /bin/rm -f .service ;;\n\
          esac\n\
          echo \"service script: $1\"",
-        fake.log, fake.install, fake.start, fake.stop
+        fake.log,
+        fake.install,
+        write_plist("actions.runner.me-App.mac-app"),
+        fake.start,
+        fake.stop
     );
     executable(&app.join("svc.sh"), &script);
     fake_launchctl(machine);
@@ -75,11 +95,12 @@ pub fn fake_services_per_runner(machine: &Machine) {
             "read -r name < agent\n\
              echo \"$1 $name\" >> '{home}/log'\n\
              case \"$1\" in\n\
-             install) echo \"/agents/$name.plist\" > .service ;;\n\
+             install) {} ;;\n\
              start) : > '{running}'/\"$name\"; [ ! -e '{home}/on-start' ] || '{home}/on-start' ;;\n\
              stop) /bin/rm -f '{running}'/\"$name\" ;;\n\
              uninstall) /bin/rm -f .service ;;\n\
-             esac"
+             esac",
+            write_plist("$name")
         );
         executable(&machine.home().join("dist/2.339.1/svc.sh"), &script);
         machine.tool(

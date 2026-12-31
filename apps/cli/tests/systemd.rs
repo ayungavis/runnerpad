@@ -39,6 +39,31 @@ fn writes_a_unit_that_survives_spaces_and_special_characters() {
 }
 
 #[test]
+fn restarts_a_runner_that_shuts_down() {
+    let machine = machine_with_runner();
+    machine.run(&["start", "me/App"]);
+    let unit = fs::read_to_string(machine.units().join(UNIT)).unwrap();
+    let (before, service) = unit.split_once("[Service]\n").unwrap();
+    assert!(before.contains("StartLimitIntervalSec=0\n"), "{unit}");
+    assert!(
+        service.contains("Restart=always\nRestartSec=60\n"),
+        "{unit}"
+    );
+}
+
+#[test]
+fn a_runner_waiting_for_its_restart_is_not_running() {
+    let machine = machine_with_runner();
+    machine.install_service("me__App");
+    machine.tool(
+        "systemctl",
+        "echo LoadState=loaded; echo ActiveState=activating; echo SubState=auto-restart",
+    );
+    let outcome = machine.run(&["status", "me/App"]);
+    assert_eq!(outcome.stdout, "me/App service: exited\n");
+}
+
+#[test]
 fn installs_again_when_the_unit_file_was_deleted() {
     let machine = machine_with_runner();
     machine.run(&["start", "me/App"]);

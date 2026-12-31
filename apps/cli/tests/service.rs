@@ -281,3 +281,44 @@ fn every_command_names_a_missing_runner() {
         );
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_restarts_a_runner_that_shuts_down() {
+    let machine = machine_with_runner();
+    machine.run(&["start", "me/App"]);
+    let plist = machine
+        .user_home()
+        .join("Library/LaunchAgents/actions.runner.me-App.mac-app.plist");
+    let read = |key: &str| {
+        let output = Command::new("/usr/bin/plutil")
+            .args(["-extract", key, "raw", "-o", "-"])
+            .arg(&plist)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(read("KeepAlive"), "true");
+    assert_eq!(read("ThrottleInterval"), "60");
+    assert_eq!(read("EnvironmentVariables.ACTIONS_RUNNER_SVC"), "1");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn start_reports_a_service_file_it_cannot_change() {
+    let machine = machine_with_runner();
+    let fake = FakeServices {
+        install: "echo /nowhere/service.plist > .service; exit 0",
+        ..FakeServices::default()
+    };
+    fake_services(&machine, &fake);
+    let outcome = machine.run(&["start", "me/App"]);
+    assert_eq!(outcome.code, Some(1));
+    assert!(
+        outcome
+            .stderr
+            .contains("could not write the service's files"),
+        "{}",
+        outcome.stderr
+    );
+}

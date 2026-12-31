@@ -5,6 +5,8 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 use tempfile::TempDir;
@@ -56,7 +58,7 @@ impl RealRunner {
         fs::write(folder.join(".runner"), r#"{"agentName": "test"}"#).unwrap();
         fs::write(
             folder.join("bin/runsvc.sh"),
-            "#!/bin/sh\nexec /bin/sleep 600\n",
+            "#!/bin/sh\ntrap 'kill $!; exit 0' TERM\n/bin/sleep 600 &\nwait\n",
         )
         .unwrap();
         if cfg!(target_os = "macos") {
@@ -84,6 +86,14 @@ impl RealRunner {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{arguments:?}: {stderr}");
         String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn waits_for(&self, state: &str, seconds: u64) {
+        let deadline = Instant::now() + Duration::from_secs(seconds);
+        while self.state() != state {
+            assert!(Instant::now() < deadline, "never became {state}");
+            sleep(Duration::from_millis(200));
+        }
     }
 
     fn state(&self) -> String {
@@ -125,14 +135,14 @@ fn service_name(file: &Path) -> String {
     name.trim_end_matches(".plist").to_owned()
 }
 
-fn crash(service: &str) {
-    let crashed = if cfg!(target_os = "macos") {
+fn make_it_quit(service: &str) {
+    let has_quit = if cfg!(target_os = "macos") {
         let stopped = Command::new("launchctl").args(["stop", service]).status();
         stopped.unwrap().success()
     } else {
-        systemctl(&["kill", "--signal=SIGKILL", service])
+        systemctl(&["kill", "--signal=SIGTERM", "--kill-whom=main", service])
     };
-    assert!(crashed);
+    assert!(has_quit);
 }
 
 #[test]
@@ -152,15 +162,19 @@ fn controls_a_real_service() {
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
 
-    crash(&service_name(&service_file(&runner.folder())));
-    for _ in 0..100 {
-        if runner.state() == "exited" {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    assert_eq!(runner.state(), "exited");
+    let name = service_name(&service_file(&runner.folder()));
+    make_it_quit(&name);
+    runner.waits_for("exited", 10);
+    runner.waits_for("running", 90);
 
+    make_it_quit(&name);
+    runner.succeeds(&["stop", "me/App"]);
+    sleep(Duration::from_secs(70));
+    assert_eq!(runner.state(), "stopped");
+
+    runner.succeeds(&["start", "me/App"]);
+    make_it_quit(&name);
+    runner.waits_for("exited", 10);
     runner.succeeds(&["start", "me/App"]);
     assert_eq!(runner.state(), "running");
     let service = service_file(&runner.folder());

@@ -6,7 +6,7 @@ use std::{
 
 use runner::{InstalledRunner, ServiceManager, ServiceState};
 
-use crate::systemd;
+use crate::{launchd, systemd};
 
 #[derive(Debug)]
 pub struct SystemServices;
@@ -54,7 +54,8 @@ impl SystemServices {
         if cfg!(target_os = "linux") {
             systemd::install(runner)
         } else {
-            run_script(runner, "install")
+            run_script(runner, "install")?;
+            launchd::restart_automatically(runner).map_err(|source| ServiceError::NoFile { source })
         }
     }
 

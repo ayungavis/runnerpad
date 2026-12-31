@@ -11,7 +11,7 @@ use crate::{ServiceError, registration::remove_file, user::user_id};
 pub fn state(service: &str) -> ServiceState {
     let output = systemctl()
         .args(["show", service, "--property=LoadState"])
-        .arg("--property=ActiveState")
+        .args(["--property=ActiveState", "--property=SubState"])
         .output();
     let Some(output) = output.ok().filter(|output| output.status.success()) else {
         return ServiceState::Unknown;
@@ -19,7 +19,9 @@ pub fn state(service: &str) -> ServiceState {
     let properties = String::from_utf8_lossy(&output.stdout);
     if properties.contains("LoadState=not-found") {
         ServiceState::NotInstalled
-    } else if properties.contains("ActiveState=failed") {
+    } else if properties.contains("ActiveState=failed")
+        || properties.contains("SubState=auto-restart")
+    {
         ServiceState::Exited
     } else if properties.contains("ActiveState=inactive") {
         ServiceState::Stopped
@@ -99,10 +101,13 @@ fn unit(repo: &str, folder: &Path) -> String {
     format!(
         "[Unit]\n\
          Description=GitHub Actions runner for {repo}\n\
+         StartLimitIntervalSec=0\n\
          \n\
          [Service]\n\
          ExecStart=\"{program}/runsvc.sh\"\n\
          WorkingDirectory={folder}\n\
+         Restart=always\n\
+         RestartSec=60\n\
          KillMode=process\n\
          KillSignal=SIGTERM\n\
          TimeoutStopSec=5min\n\

@@ -3,6 +3,7 @@ mod checkout;
 mod disk;
 mod github;
 mod home;
+mod launchd;
 mod lock;
 mod login;
 mod power;
