@@ -90,7 +90,7 @@ For scripts, `up`, `list` and `doctor` accept `--json`. No command asks question
 
 | Command | What it does |
 | --- | --- |
-| `runnerpad up [OWNER/REPO]` | Add a runner if there is none, start the repo's runners and wait until they are online. Defaults to the current folder's repo. `--count 2` makes sure there are at least two |
+| `runnerpad up [OWNER/REPO]` | Add a runner if there is none, start the repo's runners and wait until they are online. Defaults to the current folder's repo. `--count 2` makes sure there are at least two. Runners set up by an older version get automatic restart; on a Mac this restarts them briefly and skips any that are running a job |
 | `runnerpad doctor` | Check this machine and every runner, and print how to fix problems |
 | `runnerpad list` | Show every runner, its state on GitHub, its service and its disk use |
 | `runnerpad add OWNER/REPO` | Only register the first runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |

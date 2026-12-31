@@ -1,6 +1,8 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
+mod support;
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -9,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use support::{Machine, runner_entry};
 use tempfile::TempDir;
 
 fn write_service_script(folder: &Path) {
@@ -88,6 +91,43 @@ impl RealRunner {
         String::from_utf8(output.stdout).unwrap()
     }
 
+    fn was_set_up_by_an_older_version(&self) {
+        self.succeeds(&["stop", "me/App"]);
+        let service = service_file(&self.folder());
+        if cfg!(target_os = "macos") {
+            for key in ["KeepAlive", "ThrottleInterval"] {
+                let removed = Command::new("plutil")
+                    .args(["-remove", key])
+                    .arg(&service)
+                    .status();
+                assert!(removed.unwrap().success());
+            }
+        } else {
+            let unit = fs::read_to_string(&service).unwrap();
+            let old = unit.replace("Restart=always\nRestartSec=60\n", "");
+            assert_ne!(old, unit);
+            fs::write(&service, old).unwrap();
+            assert!(systemctl(&["daemon-reload"]));
+        }
+        self.succeeds(&["start", "me/App"]);
+    }
+
+    fn up(&self) {
+        let github = Machine::new();
+        github.github_repo("me/App", true, &runner_entry("test", "online"));
+        let output = github
+            .command(&["up", "me/App"])
+            .env("PATH", env::var_os("PATH").unwrap())
+            .env("HOME", env::home_dir().unwrap())
+            .env("RUNNERPAD_HOME", self.home.path())
+            .env_remove("XDG_RUNTIME_DIR")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+    }
+
     fn waits_for(&self, state: &str, seconds: u64) {
         let deadline = Instant::now() + Duration::from_secs(seconds);
         while self.state() != state {
@@ -160,6 +200,10 @@ fn controls_a_real_service() {
     assert_eq!(runner.state(), "stopped");
 
     runner.succeeds(&["start", "me/App"]);
+    assert_eq!(runner.state(), "running");
+
+    runner.was_set_up_by_an_older_version();
+    runner.up();
     assert_eq!(runner.state(), "running");
 
     let name = service_name(&service_file(&runner.folder()));

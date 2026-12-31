@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 
 use runner::{
-    Check, GitHub, Level, OncePerRepo, Platform, check_libraries, check_runner, check_sleep,
-    check_space, check_visibility, inspect,
+    Check, GitHub, Level, OncePerRepo, Platform, check_libraries, check_restart, check_runner,
+    check_sleep, check_space, check_visibility, inspect,
 };
 use runner_adapters::{
     GitHubApi, RunnerHome, ServiceError, SystemServices, available_space, is_lingering,
@@ -112,7 +112,10 @@ fn check_runners(home: &RunnerHome, github: &impl GitHub) -> Result<Vec<Check>, 
         {
             checks.extend(check_visibility(&repo, is_private));
         }
-        checks.push(check_runner(&inspect(runner, &github, &SystemServices)));
+        let report = inspect(runner, &github, &SystemServices);
+        checks.push(check_runner(&report));
+        let never_restarts = SystemServices.never_restarts(&report.runner);
+        checks.extend(check_restart(&report, never_restarts));
         previous = Some(repo);
     }
     if checks.is_empty() {

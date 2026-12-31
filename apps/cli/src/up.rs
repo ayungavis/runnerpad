@@ -52,7 +52,9 @@ pub fn run(
     add::check_visibility(github, repo, options.allow_public)?;
     check_registrations(&runners, github)?;
     for runner in &runners {
+        let updated = service::update(runner, github);
         service::start_runner(home, runner)?;
+        updated?;
     }
     let present: Vec<_> = runners.iter().map(|runner| runner.instance).collect();
     let missing = missing_instances(&present, options.count);

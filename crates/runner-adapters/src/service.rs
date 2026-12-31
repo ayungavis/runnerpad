@@ -55,7 +55,24 @@ impl SystemServices {
             systemd::install(runner)
         } else {
             run_script(runner, "install")?;
+            self.restart_automatically(runner)
+        }
+    }
+
+    pub fn restart_automatically(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
+        if cfg!(target_os = "linux") {
+            systemd::restart_automatically(runner)
+        } else {
             launchd::restart_automatically(runner).map_err(|source| ServiceError::NoFile { source })
+        }
+    }
+
+    #[must_use]
+    pub fn never_restarts(&self, runner: &InstalledRunner) -> bool {
+        if cfg!(target_os = "linux") {
+            systemd::never_restarts(runner)
+        } else {
+            launchd::never_restarts(runner)
         }
     }
 

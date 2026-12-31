@@ -152,6 +152,21 @@ pub fn check_runner(report: &RunnerReport) -> Check {
     }
 }
 
+#[must_use]
+pub fn check_restart(report: &RunnerReport, never_restarts: bool) -> Option<Check> {
+    let can_update = matches!(report.status, GitHubStatus::Online | GitHubStatus::Offline)
+        && report.service != ServiceState::NotInstalled;
+    (never_restarts && can_update).then(|| {
+        Check::warn(
+            format!(
+                "{} does not restart by itself when it shuts down",
+                report.runner.title()
+            ),
+            format!("runnerpad up {}", report.runner.repo),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

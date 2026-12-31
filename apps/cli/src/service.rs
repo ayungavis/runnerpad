@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runner::{InstalledRunner, RepoName, ServiceState, service_state};
+use runner::{GitHub, InstalledRunner, RepoName, ServiceState, inspect, service_state};
 use runner_adapters::{RunnerHome, ServiceError, SystemServices, linger_command};
 
 use crate::error::CliError;
@@ -61,6 +61,28 @@ pub fn start_runner(home: &RunnerHome, runner: &InstalledRunner) -> Result<(), C
             logs: runner.folder.join("_diag"),
         })
     }
+}
+
+pub fn update(runner: &InstalledRunner, github: &impl GitHub) -> Result<(), CliError> {
+    let state = service_state(runner, &SystemServices);
+    if state == ServiceState::NotInstalled || !SystemServices.never_restarts(runner) {
+        return Ok(());
+    }
+    if cfg!(target_os = "macos") && state == ServiceState::Running {
+        let is_idle = inspect(runner.clone(), github, &SystemServices).busy == Some(false);
+        if !is_idle {
+            writeln!(
+                io::stderr().lock(),
+                "warning: {} does not restart by itself yet, because it may be running a job; \
+                 when it is idle, run: runnerpad up {}",
+                runner.title(),
+                runner.repo
+            )?;
+            return Ok(());
+        }
+        ensure_stopped(runner)?;
+    }
+    Ok(SystemServices.restart_automatically(runner)?)
 }
 
 pub fn stop(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {

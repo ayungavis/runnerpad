@@ -54,6 +54,21 @@ pub fn install(runner: &InstalledRunner) -> Result<(), ServiceError> {
         .map_err(|source| ServiceError::NoFile { source })
 }
 
+pub fn restart_automatically(runner: &InstalledRunner) -> Result<(), ServiceError> {
+    write_unit(runner, name(runner)?).map_err(|source| ServiceError::NoFile { source })?;
+    run("update", &["daemon-reload"])
+}
+
+pub fn never_restarts(runner: &InstalledRunner) -> bool {
+    let Ok(service) = name(runner) else {
+        return false;
+    };
+    systemctl()
+        .args(["show", service, "--property=Restart"])
+        .output()
+        .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("Restart=no"))
+}
+
 pub fn start(runner: &InstalledRunner) -> Result<(), ServiceError> {
     run("start", &["start", name(runner)?])
 }
@@ -84,9 +99,16 @@ fn name(runner: &InstalledRunner) -> Result<&str, ServiceError> {
 fn write_files(runner: &InstalledRunner, service: &str) -> io::Result<()> {
     let folder = &runner.folder;
     fs::copy(folder.join("bin/runsvc.sh"), folder.join("runsvc.sh"))?;
+    write_unit(runner, service)
+}
+
+fn write_unit(runner: &InstalledRunner, service: &str) -> io::Result<()> {
     let units = units()?;
     fs::create_dir_all(&units)?;
-    fs::write(units.join(service), unit(&runner.repo.to_string(), folder))
+    fs::write(
+        units.join(service),
+        unit(&runner.repo.to_string(), &runner.folder),
+    )
 }
 
 fn units() -> io::Result<PathBuf> {

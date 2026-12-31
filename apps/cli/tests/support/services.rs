@@ -1,4 +1,7 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use super::{Machine, executable};
 
@@ -117,8 +120,13 @@ pub fn fake_services_per_runner(machine: &Machine) {
          case \"$1\" in\n\
          show)\n\
            [ -e \"$unit\" ] && echo LoadState=loaded || echo LoadState=not-found\n\
-           [ -e '{running}'/\"$name\" ] && echo ActiveState=active || echo ActiveState=inactive ;;\n\
-         enable) echo \"install $name\" >> '{home}/log' ;;\n\
+           [ -e '{running}'/\"$name\" ] && echo ActiveState=active || echo ActiveState=inactive\n\
+           /bin/grep -qs Restart=always \"$unit.loaded\" && echo Restart=always || echo Restart=no ;;\n\
+         enable) echo \"install $name\" >> '{home}/log'; /bin/cp \"$unit\" \"$unit.loaded\" ;;\n\
+         daemon-reload)\n\
+           for unit in \"$HOME\"/.config/systemd/user/*.service; do\n\
+             [ ! -e \"$unit\" ] || /bin/cp \"$unit\" \"$unit.loaded\"\n\
+           done ;;\n\
          start) echo \"start $name\" >> '{home}/log'; : > '{running}'/\"$name\"
            [ ! -e '{home}/on-start' ] || '{home}/on-start' ;;\n\
          stop) echo \"stop $name\" >> '{home}/log'; /bin/rm -f '{running}'/\"$name\" ;;\n\
@@ -127,6 +135,44 @@ pub fn fake_services_per_runner(machine: &Machine) {
     );
     machine.tool("systemctl", &script);
     machine.tool("loginctl", "echo Linger=yes");
+}
+
+pub fn service_file(machine: &Machine, agent_name: &str) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        let agents = machine.user_home().join("Library/LaunchAgents");
+        return agents.join(format!("{agent_name}.plist"));
+    }
+    let unit = format!("actions.runner.me-App.{agent_name}.service");
+    machine.units().join(unit)
+}
+
+fn loaded_file(machine: &Machine, agent_name: &str) -> PathBuf {
+    let file = service_file(machine, agent_name);
+    if cfg!(target_os = "macos") {
+        file
+    } else {
+        file.with_extension("service.loaded")
+    }
+}
+
+pub fn made_by_an_older_version(machine: &Machine, agent_name: &str) {
+    let file = service_file(machine, agent_name);
+    let service = fs::read_to_string(&file).unwrap();
+    let old = if cfg!(target_os = "macos") {
+        let (before, rest) = service.split_once("<key>KeepAlive</key>").unwrap();
+        let (_, after) = rest.split_once("</integer>").unwrap();
+        format!("{before}{after}")
+    } else {
+        service.replace("Restart=always\nRestartSec=60\n", "")
+    };
+    assert_ne!(old, service);
+    fs::write(&file, &old).unwrap();
+    fs::write(loaded_file(machine, agent_name), old).unwrap();
+}
+
+pub fn restarts_by_itself(machine: &Machine, agent_name: &str) -> bool {
+    let service = fs::read_to_string(loaded_file(machine, agent_name)).unwrap();
+    service.contains("<key>KeepAlive</key>") || service.contains("Restart=always")
 }
 
 fn fake_systemd(machine: &Machine, fake: &FakeServices) {
