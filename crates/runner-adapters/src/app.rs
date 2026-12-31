@@ -4,12 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use flate2::read::GzDecoder;
 use runner::GitHubError;
 use sha2::{Digest, Sha256};
-use tar::Archive;
 
 use crate::{AppRelease, GitHubApi, RunnerHome};
+
+pub(crate) const CONFIG_SCRIPT: &str = if cfg!(windows) {
+    "config.cmd"
+} else {
+    "config.sh"
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -36,9 +40,20 @@ impl RunnerHome {
     pub fn has_app(&self, release: &AppRelease) -> bool {
         is_app(&self.path().join("dist").join(&release.version))
     }
+
     #[must_use]
     pub fn has_current_app(&self) -> bool {
-        is_app(&self.path().join("dist/current"))
+        is_app(&self.current_app())
+    }
+
+    pub(crate) fn current_app(&self) -> PathBuf {
+        let dist = self.path().join("dist");
+        let current = dist.join("current");
+        if cfg!(windows) {
+            fs::read_to_string(&current).map_or(current, |version| dist.join(version.trim()))
+        } else {
+            current
+        }
     }
 
     pub fn install_app(&self, github: &GitHubApi, release: &AppRelease) -> Result<(), AppError> {
@@ -77,14 +92,8 @@ fn download_app(
     }
     let app = staging.join("app");
     fs::create_dir(&app).map_err(failed)?;
-    let mut contents = Archive::new(GzDecoder::new(File::open(&archive).map_err(failed)?));
-    for entry in contents.entries().map_err(failed)? {
-        let is_inside = entry
-            .and_then(|mut entry| entry.unpack_in(&app))
-            .map_err(failed)?;
-        if !is_inside {
-            return Err(AppError::UnsafeArchive(release.file.clone()));
-        }
+    if !unpack(&archive, &app).map_err(failed)? {
+        return Err(AppError::UnsafeArchive(release.file.clone()));
     }
     if !is_app(&app) {
         return Err(AppError::NotAnApp(release.file.clone()));
@@ -94,8 +103,38 @@ fn download_app(
     fs::rename(&app, installed).map_err(failed)
 }
 
+#[cfg(unix)]
+fn unpack(archive: &Path, folder: &Path) -> io::Result<bool> {
+    let archive = flate2::read::GzDecoder::new(File::open(archive)?);
+    for entry in tar::Archive::new(archive).entries()? {
+        if !entry?.unpack_in(folder)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(not(unix))]
+fn unpack(archive: &Path, folder: &Path) -> io::Result<bool> {
+    let mut archive = zip::ZipArchive::new(File::open(archive)?)?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let Some(path) = entry.enclosed_name() else {
+            return Ok(false);
+        };
+        let path = folder.join(path);
+        if entry.is_dir() {
+            fs::create_dir_all(path)?;
+        } else {
+            path.parent().map(fs::create_dir_all).transpose()?;
+            io::copy(&mut entry, &mut File::create(path)?)?;
+        }
+    }
+    Ok(true)
+}
+
 fn is_app(folder: &Path) -> bool {
-    folder.join("config.sh").is_file()
+    folder.join(CONFIG_SCRIPT).is_file()
 }
 
 pub(crate) fn remove_folder(path: &Path) -> io::Result<()> {
@@ -168,6 +207,8 @@ fn link_current(dist: &Path, version: &str) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn link_current(_dist: &Path, _version: &str) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
+fn link_current(dist: &Path, version: &str) -> io::Result<()> {
+    let next = dist.join(".current");
+    fs::write(&next, version)?;
+    fs::rename(next, dist.join("current"))
 }

@@ -28,7 +28,7 @@ pub fn run(
     match platform {
         Ok(Platform::LinuxArm64 | Platform::LinuxX64) => checks.extend(check_linux(home)?),
         Ok(Platform::MacArm64 | Platform::MacX64) => checks.extend(check_mac(home)?),
-        Err(_) => {}
+        Ok(Platform::WindowsArm64 | Platform::WindowsX64) | Err(_) => {}
     }
     match github {
         Ok(github) => {
@@ -54,6 +54,7 @@ fn check_platform(platform: &Result<Platform, CliError>) -> Check {
     match platform {
         Ok(Platform::MacArm64 | Platform::MacX64) => Check::ok("supported Mac"),
         Ok(Platform::LinuxArm64 | Platform::LinuxX64) => Check::ok("supported Linux system"),
+        Ok(Platform::WindowsArm64 | Platform::WindowsX64) => Check::ok("supported Windows PC"),
         Err(CliError::Root) => Check::fail(CliError::Root.to_string(), ROOT_HELP),
         Err(_) => Check::fail(
             "this system is not supported yet",

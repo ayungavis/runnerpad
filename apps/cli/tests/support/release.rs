@@ -1,8 +1,7 @@
-use flate2::{Compression, write::GzEncoder};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use super::Machine;
+use super::{Machine, script_name};
 
 pub const RELEASE: &str = "/repos/actions/runner/releases/latest";
 pub const DOWNLOAD: &str = "/download/app.tar.gz";
@@ -10,6 +9,8 @@ pub const DOWNLOAD: &str = "/download/app.tar.gz";
 pub fn build_name(version: &str) -> String {
     let system = if cfg!(target_os = "macos") {
         "osx"
+    } else if cfg!(windows) {
+        "win"
     } else {
         "linux"
     };
@@ -18,10 +19,25 @@ pub fn build_name(version: &str) -> String {
     } else {
         "x64"
     };
-    format!("actions-runner-{system}-{processor}-{version}.tar.gz")
+    let format = if cfg!(windows) { "zip" } else { "tar.gz" };
+    format!("actions-runner-{system}-{processor}-{version}.{format}")
 }
 
+#[cfg(windows)]
 pub fn archive(files: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::{Cursor, Write};
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (path, content) in files {
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file(*path, options).unwrap();
+        archive.write_all(content.as_bytes()).unwrap();
+    }
+    archive.finish().unwrap().into_inner()
+}
+
+#[cfg(unix)]
+pub fn archive(files: &[(&str, &str)]) -> Vec<u8> {
+    use flate2::{Compression, write::GzEncoder};
     let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     for (path, content) in files {
         let mut header = tar::Header::new_gnu();
@@ -35,7 +51,19 @@ pub fn archive(files: &[(&str, &str)]) -> Vec<u8> {
 }
 
 pub fn runner_app() -> Vec<u8> {
-    archive(&[("./config.sh", "#!/bin/sh\n"), ("./bin/tool", "tool")])
+    let folder = if cfg!(windows) { "" } else { "./" };
+    let config = format!("{folder}{}", script_name("config"));
+    archive(&[
+        (
+            &config,
+            if cfg!(windows) {
+                "@echo off\r\n"
+            } else {
+                "#!/bin/sh\n"
+            },
+        ),
+        (&format!("{folder}bin/tool"), "tool"),
+    ])
 }
 
 pub fn digest(content: &[u8]) -> String {

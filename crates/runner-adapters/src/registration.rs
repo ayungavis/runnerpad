@@ -1,5 +1,5 @@
 use std::{
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -7,7 +7,10 @@ use std::{
 use runner::{InstalledRunner, RepoName};
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::{RunnerHome, app::remove_folder};
+use crate::{
+    RunnerHome,
+    app::{CONFIG_SCRIPT, remove_folder},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -90,7 +93,7 @@ impl RunnerHome {
         };
         let name = repo.runner_name(&host_name()?, instance);
         remove_folder(&folder).map_err(failed)?;
-        let registered = copy_folder(&self.path().join("dist/current"), &folder)
+        let registered = copy_folder(&self.current_app(), &folder)
             .and_then(|()| configure(&folder, repo, &name, token));
         if matches!(registered, Ok(true)) {
             return Ok(());
@@ -115,7 +118,7 @@ fn configure(folder: &Path, repo: &RepoName, name: &str, token: &SecretString) -
 }
 
 fn config_script(folder: &Path, token: &SecretString) -> Command {
-    let mut command = Command::new(folder.join("config.sh"));
+    let mut command = Command::new(folder.join(CONFIG_SCRIPT));
     command
         .current_dir(folder)
         .env("ACTIONS_RUNNER_INPUT_TOKEN", token.expose_secret())
@@ -129,6 +132,8 @@ fn config_script(folder: &Path, token: &SecretString) -> Command {
 fn host_name() -> Result<String, RegisterError> {
     let name = if cfg!(target_os = "linux") {
         fs::read_to_string("/proc/sys/kernel/hostname")
+    } else if cfg!(windows) {
+        env::var("COMPUTERNAME").map_err(io::Error::other)
     } else {
         Command::new("scutil")
             .args(["--get", "LocalHostName"])

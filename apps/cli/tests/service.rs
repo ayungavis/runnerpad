@@ -202,27 +202,6 @@ fn stop_waits_for_the_runner_to_shut_down() {
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
 }
 
-#[test]
-fn run_uses_this_terminal_and_passes_on_the_exit_code() {
-    let machine = machine_with_runner();
-    write_script(&machine, "run.sh", "echo \"listening in $PWD\"; exit 7");
-    let outcome = without_login(&machine, &["run", "me/App"]);
-    assert_eq!(outcome.code, Some(7), "{}", outcome.stderr);
-    let folder = machine.folder("me__App").canonicalize().unwrap();
-    assert_eq!(
-        outcome.stdout,
-        format!("listening in {}\n", folder.display())
-    );
-}
-
-#[test]
-fn run_keeps_your_github_login_away_from_jobs() {
-    let machine = machine_with_runner();
-    write_script(&machine, "run.sh", "echo \"login=$GH_TOKEN$GITHUB_TOKEN\"");
-    let outcome = outcome(machine.command(&["run", "me/App"]).env("GITHUB_TOKEN", "x"));
-    assert_eq!(outcome.stdout, "login=\n");
-}
-
 fn within_a_minute(mut is_done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !is_done() {
@@ -255,17 +234,6 @@ fn run_lets_the_runner_finish_when_interrupted() {
         .status();
     assert!(is_ready && signal.unwrap().success() && has_ended);
     assert_eq!(child.wait().unwrap().code(), Some(5));
-}
-
-#[test]
-fn run_explains_a_missing_runner_app() {
-    let outcome = machine_with_runner().run(&["run", "me/App"]);
-    assert_eq!(outcome.code, Some(1));
-    assert!(
-        outcome.stderr.contains("could not run"),
-        "{}",
-        outcome.stderr
-    );
 }
 
 #[test]

@@ -1,17 +1,28 @@
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
 
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use support::{
     Machine,
     release::{DOWNLOAD, RELEASE, archive, build_name, digest, publish, publish_app, runner_app},
+    script_name,
 };
 
 fn dist(machine: &Machine) -> PathBuf {
     machine.home().join("dist")
+}
+
+fn current_app(machine: &Machine) -> PathBuf {
+    let current = dist(machine).join("current");
+    let version = if cfg!(windows) {
+        fs::read_to_string(current).unwrap().into()
+    } else {
+        fs::read_link(current).unwrap()
+    };
+    assert!(version.is_relative());
+    dist(machine).join(version)
 }
 
 #[test]
@@ -21,10 +32,15 @@ fn installs_the_newest_runner_app() {
     let outcome = machine.run(&["update"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
     assert!(outcome.stdout.contains("Runner app 2.339.1 is ready"));
-    let current = dist(&machine).join("current");
-    assert_eq!(fs::read_link(&current).unwrap(), PathBuf::from("2.339.1"));
-    let config = fs::metadata(current.join("config.sh")).unwrap();
-    assert_eq!(config.permissions().mode() & 0o777, 0o755);
+    let current = current_app(&machine);
+    assert_eq!(current, dist(&machine).join("2.339.1"));
+    let config = fs::metadata(current.join(script_name("config"))).unwrap();
+    assert!(config.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(config.permissions().mode() & 0o777, 0o755);
+    }
     assert_eq!(
         fs::read_to_string(current.join("bin/tool")).unwrap(),
         "tool"
@@ -51,9 +67,9 @@ fn switches_to_a_newer_version_and_keeps_the_old_one() {
     publish_app(&machine, "2.339.1");
     let outcome = machine.run(&["update"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let current = fs::read_link(dist(&machine).join("current")).unwrap();
-    assert_eq!(current, PathBuf::from("2.339.1"));
-    assert!(dist(&machine).join("2.338.2/config.sh").is_file());
+    assert_eq!(current_app(&machine), dist(&machine).join("2.339.1"));
+    let old = dist(&machine).join("2.338.2");
+    assert!(old.join(script_name("config")).is_file());
 }
 
 #[test]
@@ -63,7 +79,7 @@ fn restores_a_missing_current_link() {
     machine.run(&["update"]);
     fs::remove_file(dist(&machine).join("current")).unwrap();
     machine.run(&["update"]);
-    assert!(dist(&machine).join("current/config.sh").is_file());
+    assert!(current_app(&machine).join(script_name("config")).is_file());
 }
 
 fn assert_nothing_installed(machine: &Machine) {
@@ -130,8 +146,8 @@ fn replaces_a_half_unpacked_app() {
     publish_app(&machine, "2.339.1");
     let outcome = machine.run(&["update"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    assert!(dist(&machine).join("current/config.sh").is_file());
-    assert!(!dist(&machine).join("current/old").exists());
+    assert!(current_app(&machine).join(script_name("config")).is_file());
+    assert!(!current_app(&machine).join("old").exists());
 }
 
 fn update_from(machine: &Machine, app: &[u8]) -> support::Outcome {
@@ -143,7 +159,7 @@ fn update_from(machine: &Machine, app: &[u8]) -> support::Outcome {
 #[test]
 fn refuses_an_archive_that_writes_outside_its_folder() {
     let machine = Machine::new();
-    let app = archive(&[("./config.sh", ""), ("../../escaped", "bad")]);
+    let app = archive(&[(&script_name("config"), ""), ("../../escaped", "bad")]);
     let outcome = update_from(&machine, &app);
     assert_eq!(outcome.code, Some(1));
     assert!(outcome.stderr.contains("unsafe path"), "{}", outcome.stderr);
@@ -154,7 +170,7 @@ fn refuses_an_archive_that_writes_outside_its_folder() {
 #[test]
 fn refuses_an_archive_without_the_runner_app() {
     let machine = Machine::new();
-    let outcome = update_from(&machine, &archive(&[("./readme", "hello")]));
+    let outcome = update_from(&machine, &archive(&[("readme", "hello")]));
     assert_eq!(outcome.code, Some(1));
     assert!(
         outcome.stderr.contains("is not a runner app"),
@@ -210,7 +226,7 @@ fn stops_while_another_command_is_changing_runners() {
     );
     assert!(!dist(&machine).exists());
 
-    lock.unlock().unwrap();
+    drop(lock);
     assert_eq!(machine.run(&["update"]).code, Some(0));
 }
 

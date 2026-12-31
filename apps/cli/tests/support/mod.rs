@@ -4,7 +4,6 @@
     reason = "test support shared by several test files"
 )]
 
-#[cfg(unix)]
 pub mod release;
 #[cfg(unix)]
 pub mod scaling;
@@ -96,16 +95,20 @@ impl Machine {
         path
     }
 
-    #[cfg(unix)]
     pub fn install_app(&self, config: &str) {
-        use std::os::unix::fs::symlink;
         let app = self.home().join("dist/2.339.1");
         fs::create_dir_all(app.join("bin")).unwrap();
-        executable(&app.join("config.sh"), config);
+        executable(&app.join(script_name("config")), config);
         fs::write(app.join("bin/tool"), "tool").unwrap();
-        fs::write(app.join("bin/runsvc.sh"), "").unwrap();
-        symlink("tool", app.join("bin/link")).unwrap();
-        symlink("2.339.1", self.home().join("dist/current")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fs::write(app.join("bin/runsvc.sh"), "").unwrap();
+            symlink("tool", app.join("bin/link")).unwrap();
+            symlink("2.339.1", self.home().join("dist/current")).unwrap();
+        }
+        #[cfg(windows)]
+        fs::write(self.home().join("dist/current"), "2.339.1").unwrap();
     }
 
     pub fn user_home(&self) -> PathBuf {
@@ -185,7 +188,8 @@ impl Machine {
             .env("RUNNERPAD_HOME", self.home())
             .env("GITHUB_API_URL", &self.api_url)
             .env("GH_TOKEN", "good-token")
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            .env("RUNNERPAD_EXPERIMENTAL", "windows");
         command
     }
 
@@ -213,6 +217,18 @@ pub fn executable(path: &Path, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(windows)]
+pub fn executable(path: &Path, script: &str) {
+    let _guard = STARTING_OR_WRITING_PROGRAMS.lock();
+    let script = script.replace('\n', "\r\n");
+    fs::write(path, format!("@echo off\r\n{script}\r\n")).unwrap();
+}
+
+pub fn script_name(name: &str) -> String {
+    let extension = if cfg!(windows) { "cmd" } else { "sh" };
+    format!("{name}.{extension}")
+}
+
 pub fn outcome(command: &mut Command) -> Outcome {
     command
         .stdin(Stdio::null())
@@ -226,10 +242,12 @@ pub fn outcome(command: &mut Command) -> Outcome {
     }
 }
 
-#[cfg(unix)]
 pub fn host_name() -> String {
     if cfg!(target_os = "macos") {
         return "My-Mac".to_owned();
+    }
+    if cfg!(windows) {
+        return std::env::var("COMPUTERNAME").unwrap();
     }
     let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
     name.trim().to_owned()

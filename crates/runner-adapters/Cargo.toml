@@ -10,15 +10,20 @@ publish.workspace = true
 
 [dependencies]
 runner.workspace = true
-flate2.workspace = true
 fs4.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tar.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+flate2.workspace = true
+tar.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+zip.workspace = true
 
 [lints]
 workspace = true

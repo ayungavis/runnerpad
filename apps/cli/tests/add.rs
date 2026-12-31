@@ -1,23 +1,29 @@
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
 mod support;
 
-use std::{fs, path::PathBuf};
+use std::fs;
 
-use support::{Machine, host_name, outcome, release::publish_app};
+use support::{Machine, host_name, outcome, release::publish_app, script_name};
 
 const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
 const SYSTEM: &str = if cfg!(target_os = "macos") {
     "macOS"
+} else if cfg!(windows) {
+    "Windows"
 } else {
     "Linux"
 };
-const REGISTERS: &str = r#"echo "$*" > arguments; echo '{"agentName": "mac-app"}' > .runner"#;
+const REGISTERS: &str = if cfg!(windows) {
+    "echo %* > arguments\necho {\"agentName\": \"mac-app\"} > .runner"
+} else {
+    r#"echo "$*" > arguments; echo '{"agentName": "mac-app"}' > .runner"#
+};
 
 fn machine_with(config: &str) -> Machine {
     let machine = Machine::new();
     machine.install_app(config);
+    #[cfg(unix)]
     machine.tool(
         "scutil",
         r#"[ "$*" = "--get LocalHostName" ] && echo My-Mac"#,
@@ -25,6 +31,14 @@ fn machine_with(config: &str) -> Machine {
     machine.github_repo("me/App", true, "");
     machine.github(TOKEN, 201, r#"{"token": "one-time-secret"}"#);
     machine
+}
+
+fn variable(name: &str) -> String {
+    if cfg!(windows) {
+        format!("%{name}%")
+    } else {
+        format!("${name}")
+    }
 }
 
 #[test]
@@ -48,9 +62,10 @@ fn registers_a_runner_in_its_own_copy_of_the_app() {
         )
     );
     assert_eq!(fs::read_to_string(folder.join("bin/tool")).unwrap(), "tool");
+    #[cfg(unix)]
     assert_eq!(
         fs::read_link(folder.join("bin/link")).unwrap(),
-        PathBuf::from("tool")
+        std::path::PathBuf::from("tool")
     );
 }
 
@@ -79,7 +94,8 @@ fn refuses_a_public_repo_unless_told_otherwise() {
 #[test]
 fn never_shows_the_registration_token() {
     let machine = machine_with(&format!(
-        "{REGISTERS}; echo \"$ACTIONS_RUNNER_INPUT_TOKEN\" > received"
+        "{REGISTERS}\necho {} > received",
+        variable("ACTIONS_RUNNER_INPUT_TOKEN")
     ));
     let outcome = machine.run(&["add", "me/App"]);
     let folder = machine.folder("me__App");
@@ -92,7 +108,9 @@ fn never_shows_the_registration_token() {
 #[test]
 fn keeps_your_github_login_away_from_the_runner_app() {
     let machine = machine_with(&format!(
-        "{REGISTERS}; echo \"login=$GH_TOKEN$GITHUB_TOKEN\" > login"
+        "{REGISTERS}\necho login={}{} > login",
+        variable("GH_TOKEN"),
+        variable("GITHUB_TOKEN")
     ));
     outcome(
         machine
@@ -105,7 +123,7 @@ fn keeps_your_github_login_away_from_the_runner_app() {
 
 #[test]
 fn prints_the_runner_apps_messages_apart_from_the_result() {
-    let machine = machine_with(&format!("{REGISTERS}; echo 'connected to GitHub'"));
+    let machine = machine_with(&format!("{REGISTERS}\necho connected to GitHub"));
     let outcome = machine.run(&["add", "me/App"]);
     assert!(outcome.stderr.contains("connected to GitHub"));
     assert!(!outcome.stdout.contains("connected to GitHub"));
@@ -126,7 +144,7 @@ fn leaves_an_existing_runner_alone() {
             outcome.stderr
         );
         assert_eq!(fs::read_to_string(folder.join(file)).unwrap(), "mine");
-        assert!(!folder.join("config.sh").exists());
+        assert!(!folder.join(script_name("config")).exists());
     }
 }
 
@@ -143,7 +161,7 @@ fn replaces_the_folder_of_an_interrupted_add() {
 
 #[test]
 fn leaves_nothing_behind_when_registration_fails() {
-    let machine = machine_with("echo 'cannot connect'; exit 1");
+    let machine = machine_with("echo cannot connect\nexit 1");
     let outcome = machine.run(&["add", "me/App"]);
     assert_eq!(outcome.code, Some(1));
     assert!(

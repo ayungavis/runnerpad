@@ -129,7 +129,9 @@ pub fn run(
     instance: Option<u32>,
 ) -> Result<Infallible, CliError> {
     let runner = find_one(home, repo, instance, "")?;
-    let path = runner.folder.join("run.sh");
+    let path = runner
+        .folder
+        .join(if cfg!(windows) { "run.cmd" } else { "run.sh" });
     let mut command = Command::new(&path);
     command
         .current_dir(&runner.folder)
@@ -145,8 +147,15 @@ fn replace_process(command: &mut Command) -> io::Error {
 }
 
 #[cfg(not(unix))]
-fn replace_process(_command: &mut Command) -> io::Error {
-    io::ErrorKind::Unsupported.into()
+fn replace_process(command: &mut Command) -> io::Error {
+    if let Err(error) = std::fs::metadata(command.get_program()) {
+        return error;
+    }
+    let _ = ctrlc::set_handler(|| ());
+    match command.status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => error,
+    }
 }
 
 fn is_loaded(runner: &InstalledRunner) -> bool {

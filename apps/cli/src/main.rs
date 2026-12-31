@@ -168,7 +168,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             instance,
             dry_run,
         } => {
-            platform()?;
+            platform_with_services()?;
             clean::run(
                 &runner_home()?,
                 &github()?,
@@ -180,7 +180,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { target, all, local } => {
-            platform()?;
+            platform_with_services()?;
             let choice = match target.instance {
                 _ if *all => Choice::All,
                 Some(instance) => Choice::Instance(instance),
@@ -193,7 +193,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             }
         }
         Command::Start(target) => {
-            platform()?;
+            platform_with_services()?;
             service::start(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Run(target) => {
@@ -201,11 +201,11 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             match service::run(&runner_home()?, &target.repo, target.instance)? {}
         }
         Command::Status(target) => {
-            platform()?;
+            platform_with_services()?;
             service::status(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Stop(target) => {
-            platform()?;
+            platform_with_services()?;
             service::stop(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Up {
@@ -215,7 +215,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             timeout,
             json,
         } => {
-            let platform = platform()?;
+            let platform = platform_with_services()?;
             let options = up::Options {
                 count: count.unwrap_or(1).into(),
                 allow_public: *allow_public,
@@ -242,6 +242,10 @@ fn platform() -> Result<Platform, CliError> {
         Platform::LinuxArm64
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         Platform::LinuxX64
+    } else if cfg!(all(windows, target_arch = "aarch64")) && is_trying_windows() {
+        Platform::WindowsArm64
+    } else if cfg!(all(windows, target_arch = "x86_64")) && is_trying_windows() {
+        Platform::WindowsX64
     } else {
         return Err(CliError::Unsupported);
     };
@@ -250,6 +254,19 @@ fn platform() -> Result<Platform, CliError> {
     } else {
         Ok(platform)
     }
+}
+
+fn platform_with_services() -> Result<Platform, CliError> {
+    let platform = platform()?;
+    if cfg!(windows) {
+        Err(CliError::Unsupported)
+    } else {
+        Ok(platform)
+    }
+}
+
+fn is_trying_windows() -> bool {
+    env::var("RUNNERPAD_EXPERIMENTAL").is_ok_and(|experiment| experiment == "windows")
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {
