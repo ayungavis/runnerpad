@@ -103,6 +103,24 @@ pub fn check_sleep(power_settings: &str) -> Option<Check> {
 }
 
 #[must_use]
+pub fn check_windows_sleep(power_settings: &str) -> Option<Check> {
+    let numbers: Vec<_> = power_settings
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix("0x"))
+        .filter_map(|number| u32::from_str_radix(number, 16).ok())
+        .collect();
+    let [.., plugged_in, _battery] = numbers[..] else {
+        return None;
+    };
+    (plugged_in != 0).then(|| {
+        Check::warn(
+            "this PC sleeps when idle, so its runners go offline",
+            "to keep it awake while plugged in: powercfg /change standby-timeout-ac 0",
+        )
+    })
+}
+
+#[must_use]
 pub fn check_visibility(repo: &RepoName, is_private: bool) -> Option<Check> {
     (!is_private).then(|| {
         Check::warn(
@@ -178,5 +196,34 @@ mod tests {
         assert_eq!(low.level, Level::Warn);
         assert_eq!(low.message, "only 9 GB of disk space free");
         assert!(low.fix.unwrap().contains("runnerpad list"));
+    }
+
+    const POWERCFG: &str = "GUID: 29f6c1db (Energie sparen nach)\n\
+        Minimum: 0x00000000\n Maximum: 0xffffffff\n Abstand: 0x00000001\n\
+        Wechselstrom: 0xAC\n Gleichstrom: 0xDC\n\n";
+
+    fn check_pc(plugged_in: &str, battery: &str) -> Option<Check> {
+        check_windows_sleep(
+            &POWERCFG
+                .replace("0xAC", plugged_in)
+                .replace("0xDC", battery),
+        )
+    }
+
+    #[test]
+    fn warns_when_a_pc_sleeps_while_plugged_in() {
+        let check = check_pc("0x00000708", "0x00000000").unwrap();
+        assert_eq!(check.level, Level::Warn);
+        assert_eq!(
+            check.fix.unwrap(),
+            "to keep it awake while plugged in: powercfg /change standby-timeout-ac 0"
+        );
+    }
+
+    #[test]
+    fn accepts_a_pc_that_only_sleeps_on_battery_or_gives_no_answer() {
+        assert_eq!(check_pc("0x00000000", "0x00000708"), None);
+        assert_eq!(check_windows_sleep(""), None);
+        assert_eq!(check_windows_sleep("0x00000708"), None);
     }
 }

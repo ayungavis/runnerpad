@@ -60,9 +60,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUNNERPAD_EXPERIMENTAL: windows
-      - name: Test a real scheduled task
+      - name: Test real scheduled tasks
         if: runner.os == 'Windows'
-        run: cargo test --locked -p cli --test real_task -- --ignored --test-threads 1
+        run: cargo test --locked -p cli --test real_task -- --ignored
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Start a systemd session for this user

@@ -1,15 +1,18 @@
 #![cfg(windows)]
 #![allow(clippy::unwrap_used, reason = "test helpers may fail loudly")]
 
+mod support;
+
 use std::{
     env, fs,
     os::windows::process::CommandExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread::sleep,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use support::{Machine, Outcome, host_name, outcome, runner_entry};
 use tempfile::TempDir;
 
 const NEW_CONSOLE: u32 = 0x10;
@@ -18,7 +21,13 @@ const LISTENER: &str = r#"using System; using System.IO; using System.Threading;
 class Listener {
     static string folder = AppDomain.CurrentDomain.BaseDirectory + "..\\";
     static void Log(string line) { File.AppendAllText(folder + "log", line + "\n"); }
-    static int Main() {
+    static int Main(string[] args) {
+        if (args[0] == "configure") {
+            string name = args[Array.IndexOf(args, "--name") + 1];
+            File.WriteAllText(folder + ".runner", "{\"agentName\": \"" + name + "\"}");
+            return 0;
+        }
+        if (args[0] == "remove") return File.Exists(folder + ".service") ? 1 : 0;
         Log("start " + System.Diagnostics.Process.GetCurrentProcess().PriorityClass);
         bool stop = false;
         Console.CancelKeyPress += (sender, key) => { key.Cancel = true; stop = !File.Exists(folder + "stubborn"); };
@@ -35,12 +44,25 @@ Add-Type -Name Console -Namespace Test -MemberDefinition '
 [DllImport("kernel32.dll")] public static extern bool AttachConsole(int process);
 [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
 [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(int kind, int group);'
-$listener = Get-Process Runner.Listener | Where-Object { $_.Path -like "*me__App*" }
+$listener = Get-Process Runner.Listener | Where-Object { $_.Path.Contains($env:HOME_NAME) }
 [void][Test.Console]::FreeConsole()
 if (-not [Test.Console]::AttachConsole($listener.Id)) { exit 3 }
 [void][Test.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
 if (-not [Test.Console]::GenerateConsoleCtrlEvent(0, 0)) { exit 4 }
 Start-Sleep 1"#;
+
+fn write_listener(app: &Path) {
+    let source = app.join("Listener.cs");
+    fs::write(&source, LISTENER).unwrap();
+    let program = app.join(r"bin\Runner.Listener.exe");
+    let output = Command::new(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe")
+        .arg("/nologo")
+        .arg(format!("/out:{}", program.display()))
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
 
 struct RealRunner {
     home: TempDir,
@@ -62,21 +84,8 @@ impl RealRunner {
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::rename(dist.join(version), &folder).unwrap();
         fs::write(folder.join(".runner"), r#"{"agentName": "test"}"#).unwrap();
-        runner.replace_listener();
+        write_listener(&folder);
         runner
-    }
-
-    fn replace_listener(&self) {
-        let source = self.folder().join("Listener.cs");
-        fs::write(&source, LISTENER).unwrap();
-        let program = self.folder().join(r"bin\Runner.Listener.exe");
-        let output = Command::new(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe")
-            .arg("/nologo")
-            .arg(format!("/out:{}", program.display()))
-            .arg(source)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
     }
 
     fn folder(&self) -> PathBuf {
@@ -224,6 +233,7 @@ fn run_lets_the_runner_finish_when_interrupted() {
     within(60, "start", || runner.starts() == 1);
     let sent = Command::new("powershell")
         .args(["-NoProfile", "-Command", SEND_CTRL_C])
+        .env("HOME_NAME", runner.home.path().file_name().unwrap())
         .status();
     assert!(sent.unwrap().success());
     let is_alive = child.0.try_wait().unwrap().is_none();
@@ -236,4 +246,79 @@ fn run_lets_the_runner_finish_when_interrupted() {
     within(10, "the end of runnerpad", || {
         child.0.try_wait().unwrap().is_some()
     });
+}
+
+fn with_real_programs(machine: &Machine, arguments: &[&str]) -> Command {
+    let mut command = machine.command(arguments);
+    command.env("PATH", env::var_os("PATH").unwrap());
+    command
+}
+
+fn run(machine: &Machine, arguments: &[&str]) -> Outcome {
+    let outcome = outcome(&mut with_real_programs(machine, arguments));
+    assert_eq!(outcome.code, Some(0), "{arguments:?}: {}", outcome.stderr);
+    outcome
+}
+
+fn has_task(agent_name: &str) -> bool {
+    Command::new("schtasks")
+        .args(["/query", "/tn"])
+        .arg(format!(r"\runnerpad\actions.runner.me-App.{agent_name}"))
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[test]
+#[ignore = "creates real scheduled tasks; run it on a CI machine"]
+fn manages_several_runners() {
+    assert_eq!(env::var("CI").as_deref(), Ok("true"), "only run this on CI");
+    let machine = Machine::new();
+    let names = [
+        format!("{}-app", host_name()),
+        format!("{}-app-2", host_name()),
+    ];
+    let online = names.each_ref().map(|name| runner_entry(name, "online"));
+    machine.github_repo("me/App", true, &online.join(","));
+    for kind in ["registration", "remove"] {
+        let path = format!("POST /repos/me/App/actions/runners/{kind}-token");
+        machine.github(&path, 201, r#"{"token": "one-time-secret"}"#);
+    }
+    let updated = with_real_programs(&machine, &["update"])
+        .env("GITHUB_API_URL", "https://api.github.com")
+        .env("GH_TOKEN", env::var_os("GH_TOKEN").unwrap())
+        .status();
+    assert!(updated.unwrap().success());
+    let dist = machine.home().join("dist");
+    write_listener(&dist.join(fs::read_to_string(dist.join("current")).unwrap()));
+    let folders = [machine.folder("me__App"), machine.folder("2/me__App")];
+    let starts = |folder: &PathBuf| {
+        let log = fs::read_to_string(folder.join("log")).unwrap_or_default();
+        log.lines().filter(|line| line.starts_with("start")).count()
+    };
+
+    let up = run(&machine, &["up", "me/App", "--count", "2"]);
+    assert!(up.stdout.starts_with("Online (2 runners)."));
+    for folder in &folders {
+        within(60, "first start", || starts(folder) == 1);
+        fs::create_dir_all(folder.join("_work/App")).unwrap();
+        fs::write(folder.join("_work/App/build"), vec![1; 3_000_000]).unwrap();
+    }
+    run(&machine, &["up", "me/App"]);
+    let doctor = run(&machine, &["doctor"]);
+    assert!(!doctor.stdout.contains("restart"), "{}", doctor.stdout);
+
+    let clean = run(&machine, &["clean"]);
+    assert!(clean.stdout.contains("Freed 6 MB in total"));
+    for folder in &folders {
+        within(60, "start after clean", || starts(folder) == 2);
+        assert_eq!(fs::read_dir(folder.join("_work")).unwrap().count(), 0);
+    }
+
+    run(&machine, &["remove", "me/App", "--instance", "2"]);
+    assert!(!folders[1].exists() && !has_task(&names[1]));
+    assert!(has_task(&names[0]));
+    run(&machine, &["remove", "me/App", "--all"]);
+    assert!(!folders[0].exists() && !has_task(&names[0]));
 }

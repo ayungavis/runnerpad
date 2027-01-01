@@ -12,6 +12,14 @@ pub const SYSTEMD_HELP: &str = "log in as this user over SSH or at the console, 
      in a container, use: runnerpad run OWNER/REPO";
 pub const LOGIN_HELP: &str = "install the GitHub CLI and run: gh auth login, or set GH_TOKEN";
 
+const NOT_CLEANED_HELP: &str = if cfg!(windows) {
+    "read the warnings above, close programs that use those files and try again, \
+     then check with: runnerpad doctor"
+} else {
+    "read the warnings above; files that a container made may need sudo to delete, \
+     then check with: runnerpad doctor"
+};
+
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub enum CliError {
     #[error("no home folder found")]
@@ -117,13 +125,7 @@ pub enum CliError {
     #[diagnostic(code(runnerpad::clean))]
     Clean { path: PathBuf, source: io::Error },
     #[error("runners not cleaned: {0}")]
-    #[diagnostic(
-        code(runnerpad::not_cleaned),
-        help(
-            "read the warnings above; files that a container made may need sudo to delete, \
-             then check with: runnerpad doctor"
-        )
-    )]
+    #[diagnostic(code(runnerpad::not_cleaned), help("{}", NOT_CLEANED_HELP))]
     NotCleaned(usize),
     #[error("GitHub's runner app does not run as root")]
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]

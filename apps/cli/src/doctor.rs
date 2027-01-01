@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use runner::{
     Check, GitHub, Level, OncePerRepo, Platform, check_libraries, check_restart, check_runner,
-    check_sleep, check_space, check_visibility, inspect,
+    check_sleep, check_space, check_visibility, check_windows_sleep, inspect,
 };
 use runner_adapters::{
     GitHubApi, RunnerHome, ServiceError, SystemServices, available_space, is_lingering,
@@ -27,8 +27,11 @@ pub fn run(
     let mut checks = vec![check_platform(platform), check_disk(home)];
     match platform {
         Ok(Platform::LinuxArm64 | Platform::LinuxX64) => checks.extend(check_linux(home)?),
-        Ok(Platform::MacArm64 | Platform::MacX64) => checks.extend(check_mac(home)?),
-        Ok(Platform::WindowsArm64 | Platform::WindowsX64) | Err(_) => {}
+        Ok(Platform::MacArm64 | Platform::MacX64) => checks.extend(check_power(home, check_sleep)?),
+        Ok(Platform::WindowsArm64 | Platform::WindowsX64) => {
+            checks.extend(check_power(home, check_windows_sleep)?);
+        }
+        Err(_) => {}
     }
     match github {
         Ok(github) => {
@@ -63,11 +66,14 @@ fn check_platform(platform: &Result<Platform, CliError>) -> Check {
     }
 }
 
-fn check_mac(home: &RunnerHome) -> Result<Option<Check>, CliError> {
+fn check_power(
+    home: &RunnerHome,
+    check: fn(&str) -> Option<Check>,
+) -> Result<Option<Check>, CliError> {
     if home.installed()?.is_empty() {
         return Ok(None);
     }
-    Ok(power_settings().and_then(|settings| check_sleep(&settings)))
+    Ok(power_settings().and_then(|settings| check(&settings)))
 }
 
 fn check_linux(home: &RunnerHome) -> Result<Vec<Check>, CliError> {

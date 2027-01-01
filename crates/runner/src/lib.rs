@@ -7,7 +7,7 @@ mod report;
 pub use app::Platform;
 pub use diagnosis::{
     Check, Level, check_libraries, check_restart, check_runner, check_sleep, check_space,
-    check_visibility,
+    check_visibility, check_windows_sleep,
 };
 pub use once::OncePerRepo;
 pub use repo::{InvalidRepoName, RepoName};

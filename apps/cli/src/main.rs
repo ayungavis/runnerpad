@@ -168,7 +168,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             instance,
             dry_run,
         } => {
-            complete_platform()?;
+            platform()?;
             clean::run(
                 &runner_home()?,
                 &github()?,
@@ -180,7 +180,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { target, all, local } => {
-            complete_platform()?;
+            platform()?;
             let choice = match target.instance {
                 _ if *all => Choice::All,
                 Some(instance) => Choice::Instance(instance),
@@ -215,7 +215,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             timeout,
             json,
         } => {
-            let platform = complete_platform()?;
+            let platform = platform()?;
             let options = up::Options {
                 count: count.unwrap_or(1).into(),
                 allow_public: *allow_public,
@@ -251,15 +251,6 @@ fn platform() -> Result<Platform, CliError> {
     };
     if cfg!(target_os = "linux") && is_root() {
         Err(CliError::Root)
-    } else {
-        Ok(platform)
-    }
-}
-
-fn complete_platform() -> Result<Platform, CliError> {
-    let platform = platform()?;
-    if cfg!(windows) {
-        Err(CliError::Unsupported)
     } else {
         Ok(platform)
     }

@@ -6,13 +6,14 @@ use std::{
 
 use runner::{InstalledRunner, ServiceState};
 
-use crate::{ServiceError, service::service_name};
+use crate::{ServiceError, registration::remove_file, service::service_name};
 
 const PROGRAM: &str = "powershell.exe";
 const CONNECT: &str = include_str!("task/connect.ps1");
 const STATE: &str = include_str!("task/state.ps1");
 const INSTALL: &str = include_str!("task/install.ps1");
 const START: &str = include_str!("task/start.ps1");
+const UNINSTALL: &str = include_str!("task/uninstall.ps1");
 const STOP: &str = include_str!("task/stop.ps1");
 
 pub fn state(task: &str) -> ServiceState {
@@ -50,6 +51,11 @@ pub fn stop(runner: &InstalledRunner) -> Result<(), ServiceError> {
     control("stop", STOP, runner)
 }
 
+pub fn uninstall(runner: &InstalledRunner) -> Result<(), ServiceError> {
+    control("uninstall", UNINSTALL, runner)?;
+    remove_file(&runner.folder.join(".service")).map_err(|source| ServiceError::NoFile { source })
+}
+
 fn control(
     action: &'static str,
     script: &str,
@@ -71,7 +77,7 @@ fn powershell(script: &str) -> Command {
     let mut command = Command::new(PROGRAM);
     command
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("{CONNECT}\n{script}"))
+        .arg(format!("{CONNECT}\n{script}\nexit 0"))
         .stdin(Stdio::null());
     command
 }
