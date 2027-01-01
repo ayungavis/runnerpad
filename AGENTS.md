@@ -16,7 +16,7 @@
 - JSON fields may be added, never renamed or removed.
 - Run `make check` before finishing, and report the result.
 - Never tag, push or run `make release`. Releases are the maintainer's decision.
-- Add a case to `test/install_test.sh` when `install.sh` changes.
+- Add a case to `test/install_test.sh` when `install.sh` changes, and to `test/install_test.ps1` when `install.ps1` changes.
 - Update the command table in `README.md` when a command changes.
 - Put rules in `crates/runner` without I/O, I/O in `crates/runner-adapters`, and arguments and output in `apps/cli`.
 - Write the failing test first. Test commands through the real program in `apps/cli/tests`, with the fake GitHub in `tests/support`.

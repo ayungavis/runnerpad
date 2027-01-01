@@ -89,3 +89,18 @@ jobs:
           "$RUNNER_TEMP/runnerpad" doctor
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Test the Windows installer in both versions of PowerShell
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File test/install_test.ps1
+          pwsh -NoProfile -File test/install_test.ps1
+      - name: Package the Windows program and try it
+        if: runner.os == 'Windows'
+        run: |
+          ./scripts/package-windows.ps1
+          Expand-Archive target/package/*.zip "$env:RUNNER_TEMP/try"
+          & "$env:RUNNER_TEMP/try/runnerpad.exe" doctor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNERPAD_EXPERIMENTAL: windows

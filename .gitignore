@@ -11,8 +11,10 @@
 !/clippy.toml
 !/crates/
 !/deny.toml
+!/install.ps1
 !/install.sh
 !/rust-toolchain.toml
+!/scripts/
 !/test/
 .DS_Store
 .env
