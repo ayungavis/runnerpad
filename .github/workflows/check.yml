@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -60,6 +60,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUNNERPAD_EXPERIMENTAL: windows
+      - name: Test a real scheduled task
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p cli --test real_task -- --ignored --test-threads 1
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Start a systemd session for this user
         if: runner.os == 'Linux'
         run: |

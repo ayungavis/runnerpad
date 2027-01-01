@@ -10,6 +10,7 @@ mod power;
 mod registration;
 mod service;
 mod systemd;
+mod task;
 mod user;
 mod work;
 

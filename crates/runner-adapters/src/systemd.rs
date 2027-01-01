@@ -6,7 +6,7 @@ use std::{
 
 use runner::{InstalledRunner, ServiceState};
 
-use crate::{ServiceError, registration::remove_file, user::user_id};
+use crate::{ServiceError, registration::remove_file, service::service_name, user::user_id};
 
 pub fn state(service: &str) -> ServiceState {
     let output = systemctl()
@@ -31,20 +31,9 @@ pub fn state(service: &str) -> ServiceState {
 }
 
 pub fn install(runner: &InstalledRunner) -> Result<(), ServiceError> {
-    let agent_name = runner
-        .agent_name
-        .as_deref()
+    let service = service_name(runner)
+        .map(|name| format!("{name}.service"))
         .ok_or(ServiceError::NotRegistered)?;
-    let repo = runner.repo.to_string().replace('/', "-");
-    let agent_name: String = agent_name
-        .chars()
-        .map(|c| match c {
-            '-' | '_' | '.' => c,
-            c if c.is_ascii_alphanumeric() => c,
-            _ => '-',
-        })
-        .collect();
-    let service = format!("actions.runner.{repo}.{agent_name}.service");
     if !is_reachable() {
         return Err(ServiceError::NoSystemd);
     }

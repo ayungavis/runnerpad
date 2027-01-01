@@ -4,15 +4,19 @@ mod support;
 
 use support::{Machine, outcome};
 
-const READY: [&[&str]; 3] = [&["update"], &["add", "me/App"], &["run", "me/App"]];
-const NOT_READY: [&[&str]; 7] = [
+const READY: [&[&str]; 6] = [
+    &["update"],
+    &["add", "me/App"],
+    &["run", "me/App"],
+    &["start", "me/App"],
+    &["stop", "me/App"],
+    &["status", "me/App"],
+];
+const NOT_READY: [&[&str]; 4] = [
     &["up", "me/App"],
     &["remove", "me/App"],
     &["remove", "me/App", "--local"],
     &["clean"],
-    &["start", "me/App"],
-    &["stop", "me/App"],
-    &["status", "me/App"],
 ];
 
 fn assert_refused(machine: &Machine, arguments: &[&str], experiment: &str) {

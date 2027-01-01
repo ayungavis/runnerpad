@@ -168,7 +168,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             instance,
             dry_run,
         } => {
-            platform_with_services()?;
+            complete_platform()?;
             clean::run(
                 &runner_home()?,
                 &github()?,
@@ -180,7 +180,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
         Command::Remove { target, all, local } => {
-            platform_with_services()?;
+            complete_platform()?;
             let choice = match target.instance {
                 _ if *all => Choice::All,
                 Some(instance) => Choice::Instance(instance),
@@ -193,7 +193,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             }
         }
         Command::Start(target) => {
-            platform_with_services()?;
+            platform()?;
             service::start(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Run(target) => {
@@ -201,11 +201,11 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             match service::run(&runner_home()?, &target.repo, target.instance)? {}
         }
         Command::Status(target) => {
-            platform_with_services()?;
+            platform()?;
             service::status(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Stop(target) => {
-            platform_with_services()?;
+            platform()?;
             service::stop(&runner_home()?, &target.repo, target.instance)?;
         }
         Command::Up {
@@ -215,7 +215,7 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             timeout,
             json,
         } => {
-            let platform = platform_with_services()?;
+            let platform = complete_platform()?;
             let options = up::Options {
                 count: count.unwrap_or(1).into(),
                 allow_public: *allow_public,
@@ -256,7 +256,7 @@ fn platform() -> Result<Platform, CliError> {
     }
 }
 
-fn platform_with_services() -> Result<Platform, CliError> {
+fn complete_platform() -> Result<Platform, CliError> {
     let platform = platform()?;
     if cfg!(windows) {
         Err(CliError::Unsupported)

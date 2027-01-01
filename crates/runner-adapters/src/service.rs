@@ -6,7 +6,7 @@ use std::{
 
 use runner::{InstalledRunner, ServiceManager, ServiceState};
 
-use crate::{launchd, systemd};
+use crate::{launchd, systemd, task};
 
 #[derive(Debug)]
 pub struct SystemServices;
@@ -15,6 +15,9 @@ impl ServiceManager for SystemServices {
     fn state(&self, service: &str) -> ServiceState {
         if cfg!(target_os = "linux") {
             return systemd::state(service);
+        }
+        if cfg!(windows) {
+            return task::state(service);
         }
         if !cfg!(target_os = "macos") {
             return ServiceState::Unknown;
@@ -53,6 +56,8 @@ impl SystemServices {
     pub fn install(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
         if cfg!(target_os = "linux") {
             systemd::install(runner)
+        } else if cfg!(windows) {
+            task::install(runner)
         } else {
             run_script(runner, "install")?;
             self.restart_automatically(runner)
@@ -79,6 +84,8 @@ impl SystemServices {
     pub fn start(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
         if cfg!(target_os = "linux") {
             systemd::start(runner)
+        } else if cfg!(windows) {
+            task::start(runner)
         } else {
             run_script(runner, "start")
         }
@@ -87,6 +94,8 @@ impl SystemServices {
     pub fn stop(&self, runner: &InstalledRunner) -> Result<(), ServiceError> {
         if cfg!(target_os = "linux") {
             systemd::stop(runner)
+        } else if cfg!(windows) {
+            task::stop(runner)
         } else {
             run_script(runner, "stop")
         }
@@ -99,6 +108,21 @@ impl SystemServices {
             run_script(runner, "uninstall")
         }
     }
+}
+
+pub(crate) fn service_name(runner: &InstalledRunner) -> Option<String> {
+    let repo = runner.repo.to_string().replace('/', "-");
+    let agent_name: String = runner
+        .agent_name
+        .as_deref()?
+        .chars()
+        .map(|c| match c {
+            '-' | '_' | '.' => c,
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        })
+        .collect();
+    Some(format!("actions.runner.{repo}.{agent_name}"))
 }
 
 fn run_script(runner: &InstalledRunner, action: &'static str) -> Result<(), ServiceError> {
