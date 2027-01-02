@@ -1,12 +1,17 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 use runner::{InstalledRunner, ServiceState};
 
-use crate::{ServiceError, registration::remove_file, service::service_name, user::user_id};
+use crate::{
+    ServiceError,
+    registration::remove_file,
+    service::{control, service_name},
+    user::user_id,
+};
 
 pub fn state(service: &str) -> ServiceState {
     let output = systemctl()
@@ -129,18 +134,15 @@ fn unit(repo: &str, folder: &Path) -> String {
 }
 
 fn run(action: &'static str, arguments: &[&str]) -> Result<(), ServiceError> {
-    let status = systemctl()
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(io::stderr())
-        .status();
-    if status.is_ok_and(|status| status.success()) {
-        Ok(())
-    } else if is_reachable() {
-        Err(ServiceError::Failed { action })
-    } else {
-        Err(ServiceError::NoSystemd)
-    }
+    let mut command = systemctl();
+    command.args(arguments);
+    control(action, "systemctl".into(), command).map_err(|error| {
+        if is_reachable() {
+            error
+        } else {
+            ServiceError::NoSystemd
+        }
+    })
 }
 
 #[must_use]

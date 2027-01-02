@@ -7,7 +7,9 @@ use std::{
 };
 
 use runner::{GitHub, InstalledRunner, RepoName, ServiceState, inspect, service_state};
-use runner_adapters::{RunnerHome, ServiceError, SystemServices, linger_command};
+use runner_adapters::{
+    RunnerHome, ServiceError, SystemServices, is_systemd_reachable, linger_command,
+};
 
 use crate::{error::CliError, output};
 
@@ -32,6 +34,37 @@ pub fn keep_after_logout() -> io::Result<()> {
         ))?;
     }
     Ok(())
+}
+
+pub fn check_manager() -> Result<(), ServiceError> {
+    if cfg!(target_os = "linux") && !is_systemd_reachable() {
+        Err(ServiceError::NoSystemd)
+    } else {
+        Ok(())
+    }
+}
+
+pub fn label(runner: &InstalledRunner, runners: usize) -> String {
+    if runners > 1 {
+        format!(" (#{})", runner.instance)
+    } else {
+        String::new()
+    }
+}
+
+pub fn start_with_progress(
+    home: &RunnerHome,
+    runner: &InstalledRunner,
+    label: &str,
+) -> Result<(), CliError> {
+    let done = match service_state(runner, &SystemServices) {
+        ServiceState::Running => return Ok(()),
+        ServiceState::NotInstalled => "Service installed and started",
+        _ => "Service started",
+    };
+    output::begin("Starting the service")?;
+    start_runner(home, runner)?;
+    Ok(output::done(format_args!("{done}{label}"))?)
 }
 
 pub fn start_runner(home: &RunnerHome, runner: &InstalledRunner) -> Result<(), CliError> {
@@ -76,7 +109,11 @@ pub fn update(runner: &InstalledRunner, github: &impl GitHub) -> Result<(), CliE
         }
         ensure_stopped(runner)?;
     }
-    Ok(SystemServices.restart_automatically(runner)?)
+    SystemServices.restart_automatically(runner)?;
+    Ok(output::done(format_args!(
+        "{} now restarts by itself",
+        runner.title()
+    ))?)
 }
 
 pub fn stop(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
@@ -96,7 +133,10 @@ pub fn ensure_stopped(runner: &InstalledRunner) -> Result<(), ServiceError> {
     if wait_until(STOP_SECONDS, || !is_loaded(runner)) {
         Ok(())
     } else {
-        Err(ServiceError::Failed { action: "stop" })
+        Err(ServiceError::Failed {
+            action: "stop",
+            output: String::new(),
+        })
     }
 }
 
@@ -143,7 +183,7 @@ fn replace_process(command: &mut Command) -> io::Error {
     if let Err(error) = std::fs::metadata(command.get_program()) {
         return error;
     }
-    let _ = ctrlc::set_handler(|| ());
+    runner_adapters::ignore_interrupts();
     match command.status() {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => error,

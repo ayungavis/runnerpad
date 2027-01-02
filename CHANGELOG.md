@@ -6,10 +6,15 @@ Notable changes to `runnerpad`. To update, run the install command from the [REA
 
 ### Added
 
+- `--verbose` shows each request and everything GitHub's app prints. `--quiet` only shows the result and problems.
+- Ctrl-C finishes the current step, then says how to continue. It no longer cuts off a registration halfway, and `clean` always starts its runner again.
 - With `--json`, a failed command prints the error's code, message and fix, and the commands that apply it. `ask_user_first` marks fixes that delete something, need `sudo` or a login, or accept a risk. The problems in `doctor --json` have the same fields.
 
 ### Changed
 
+- `up` and `remove` show a few short steps instead of everything GitHub's app prints. If a step fails, its output is shown.
+- Downloads show their progress.
+- `up` and `add` check your access to the repo before they download anything. On Linux, `up` checks systemd before it registers a runner.
 - Errors name the real cause. Reaching GitHub's request limit, being offline and a problem at GitHub each have their own message and fix, and are no longer mistaken for missing admin access.
 - Requests and downloads that fail for a moment are tried again.
 - Error messages are shorter.

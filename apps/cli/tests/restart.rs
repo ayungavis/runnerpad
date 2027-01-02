@@ -73,7 +73,11 @@ fn up_never_interrupts_a_job() {
     let warning = "warning: me/App does not restart by itself yet, because it may be running \
                    a job; when it is idle, run: runnerpad up me/App\n";
     assert_eq!(outcome.stderr.contains(warning), MAC, "{}", outcome.stderr);
-    assert!(!outcome.stderr.contains("me/App #2"), "{}", outcome.stderr);
+    assert!(
+        !outcome.stderr.contains("warning: me/App #2"),
+        "{}",
+        outcome.stderr
+    );
 }
 
 #[test]

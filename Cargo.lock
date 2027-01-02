@@ -257,7 +257,6 @@ name = "cli"
 version = "1.0.0"
 dependencies = [
  "clap",
- "ctrlc",
  "flate2",
  "runner",
  "runner-adapters",
@@ -963,6 +962,7 @@ dependencies = [
 name = "runner-adapters"
 version = "1.0.0"
 dependencies = [
+ "ctrlc",
  "flate2",
  "fs4",
  "runner",

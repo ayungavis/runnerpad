@@ -21,5 +21,6 @@
 - Update the command table in `README.md` when a command changes.
 - Put rules in `crates/runner` without I/O, I/O in `crates/runner-adapters`, and arguments and output in `apps/cli`.
 - Write the failing test first. Test commands through the real program in `apps/cli/tests`, with the fake GitHub in `tests/support`.
+- Print only through `apps/cli/src/output.rs`, and run other programs through `crates/runner-adapters/src/program.rs`. They handle `--quiet`, `--verbose`, Ctrl-C and secrets.
 - Print results to stdout and everything else to stderr. Exit with 0 for success, 1 for failure and 2 for wrong usage.
 - Never print or log a token.

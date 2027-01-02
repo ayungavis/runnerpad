@@ -6,7 +6,7 @@ use std::{
 
 use runner::{InstalledRunner, ServiceState};
 
-use crate::{ServiceError, registration::remove_file, service::service_name};
+use crate::{ServiceError, registration::remove_file, service};
 
 const PROGRAM: &str = "powershell.exe";
 const CONNECT: &str = include_str!("task/connect.ps1");
@@ -31,14 +31,14 @@ pub fn state(task: &str) -> ServiceState {
 }
 
 pub fn install(runner: &InstalledRunner) -> Result<(), ServiceError> {
-    let task = service_name(runner).ok_or(ServiceError::NotRegistered)?;
+    let task = service::service_name(runner).ok_or(ServiceError::NotRegistered)?;
     let folder = full_path(&runner.folder).map_err(|source| ServiceError::NoFile { source })?;
     let mut command = powershell(INSTALL);
     command.env("RUNNERPAD_TASK", &task).env(
         "RUNNERPAD_XML",
         definition(&runner.repo.to_string(), &folder),
     );
-    run("install", command)?;
+    service::control("install", PROGRAM.into(), command)?;
     fs::write(runner.folder.join(".service"), format!("{task}\n"))
         .map_err(|source| ServiceError::NoFile { source })
 }
@@ -70,7 +70,7 @@ fn control(
     command
         .env("RUNNERPAD_TASK", task)
         .env("RUNNERPAD_FOLDER", folder);
-    run(action, command)
+    service::control(action, PROGRAM.into(), command)
 }
 
 fn powershell(script: &str) -> Command {
@@ -80,22 +80,6 @@ fn powershell(script: &str) -> Command {
         .arg(format!("{CONNECT}\n{script}\nexit 0"))
         .stdin(Stdio::null());
     command
-}
-
-fn run(action: &'static str, mut command: Command) -> Result<(), ServiceError> {
-    let status =
-        command
-            .stdout(io::stderr())
-            .status()
-            .map_err(|source| ServiceError::NoScript {
-                path: PROGRAM.into(),
-                source,
-            })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(ServiceError::Failed { action })
-    }
 }
 
 fn full_path(folder: &Path) -> io::Result<String> {

@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     thread,
 };
@@ -57,17 +57,22 @@ impl RunnerHome {
         }
     }
 
-    pub fn install_app(&self, github: &GitHubApi, release: &AppRelease) -> Result<(), AppError> {
+    pub fn install_app(
+        &self,
+        github: &GitHubApi,
+        release: &AppRelease,
+        on_progress: &dyn Fn(u64),
+    ) -> Result<(), AppError> {
         let dist = self.path().join("dist");
         if !self.has_app(release) {
             let staging = dist.join(".download");
-            let mut installed = download_app(&dist, &staging, github, release);
+            let mut installed = download_app(&dist, &staging, github, release, on_progress);
             for delay in RETRY_DELAYS {
                 if !matches!(installed, Err(AppError::Download { .. })) {
                     break;
                 }
                 thread::sleep(delay);
-                installed = download_app(&dist, &staging, github, release);
+                installed = download_app(&dist, &staging, github, release, on_progress);
             }
             let cleaned = fs::remove_dir_all(&staging);
             installed?;
@@ -82,6 +87,7 @@ fn download_app(
     staging: &Path,
     github: &GitHubApi,
     release: &AppRelease,
+    on_progress: &dyn Fn(u64),
 ) -> Result<(), AppError> {
     let failed = |source| store_error(dist, source);
     remove_folder(staging).map_err(failed)?;
@@ -90,7 +96,7 @@ fn download_app(
     let mut file = File::create(&archive).map_err(failed)?;
     github
         .download(&release.url)
-        .and_then(|mut body| io::copy(&mut body, &mut file))
+        .and_then(|(body, size)| copy(body, &mut file, size, on_progress))
         .map_err(|source| AppError::Download {
             file: release.file.clone(),
             source,
@@ -109,6 +115,30 @@ fn download_app(
     let installed = dist.join(&release.version);
     remove_folder(&installed).map_err(failed)?;
     fs::rename(&app, installed).map_err(failed)
+}
+
+fn copy(
+    mut from: impl Read,
+    to: &mut File,
+    size: Option<u64>,
+    on_progress: &dyn Fn(u64),
+) -> io::Result<()> {
+    let mut buffer = vec![0; 1 << 16];
+    let mut copied = 0;
+    let mut percent = 0;
+    loop {
+        let read = from.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(());
+        }
+        to.write_all(&buffer[..read])?;
+        copied += read as u64;
+        let now = size.map_or(0, |size| copied * 100 / size.max(1));
+        if now > percent {
+            percent = now;
+            on_progress(percent);
+        }
+    }
 }
 
 #[cfg(unix)]

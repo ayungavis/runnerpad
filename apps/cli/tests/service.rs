@@ -40,7 +40,7 @@ fn start_installs_the_service_the_first_time() {
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
     assert_eq!(calls(&machine), ["install", "start"]);
     assert_eq!(outcome.stdout, "The runner for me/App is running\n");
-    assert!(outcome.stderr.contains("service script: install"));
+    assert_eq!(outcome.stderr, "");
 }
 
 #[test]

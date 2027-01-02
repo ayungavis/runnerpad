@@ -10,6 +10,7 @@ use support::{
     services::{FakeServices, calls, fake_services, user_id},
 };
 
+const TOKEN: &str = "POST /repos/me/App/actions/runners/registration-token";
 const UNIT: &str = "actions.runner.me-App.mac-app.service";
 
 fn machine_with_runner() -> Machine {
@@ -160,6 +161,24 @@ fn an_unregistered_runner_cannot_start() {
         "{}",
         outcome.stderr
     );
+}
+
+#[test]
+fn up_registers_nothing_when_systemd_cannot_be_reached() {
+    let machine = Machine::new();
+    machine.install_app("echo '{\"agentName\": \"mac-app\"}' > .runner");
+    machine.github_repo("me/App", true, "");
+    machine.github(TOKEN, 201, r#"{"token": "one-time-secret"}"#);
+    machine.tool("systemctl", "exit 1");
+    let outcome = machine.run(&["up", "me/App"]);
+    assert_eq!(outcome.code, Some(1));
+    assert!(
+        outcome.stderr.contains("cannot reach systemd"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(machine.requests(TOKEN), 0);
+    assert!(!machine.folder("me__App").exists());
 }
 
 #[test]

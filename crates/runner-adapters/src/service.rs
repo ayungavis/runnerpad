@@ -1,12 +1,12 @@
-use std::{
-    io,
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+use std::{io, path::PathBuf, process::Command};
 
 use runner::{InstalledRunner, ServiceManager, ServiceState};
 
-use crate::{launchd, systemd, task};
+use crate::{
+    launchd,
+    program::{self, Ran},
+    systemd, task,
+};
 
 #[derive(Debug)]
 pub struct SystemServices;
@@ -36,7 +36,10 @@ impl ServiceManager for SystemServices {
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
     #[error("could not {action} the service")]
-    Failed { action: &'static str },
+    Failed {
+        action: &'static str,
+        output: String,
+    },
     #[error("could not run {path}")]
     NoScript { path: PathBuf, source: io::Error },
     #[error("could not write the service's files")]
@@ -129,18 +132,19 @@ pub(crate) fn service_name(runner: &InstalledRunner) -> Option<String> {
 
 fn run_script(runner: &InstalledRunner, action: &'static str) -> Result<(), ServiceError> {
     let path = runner.folder.join("svc.sh");
-    Command::new(&path)
-        .arg(action)
-        .current_dir(&runner.folder)
-        .stdin(Stdio::null())
-        .stdout(io::stderr())
-        .status()
-        .map_err(|source| ServiceError::NoScript { path, source })
-        .and_then(|status| {
-            if status.success() {
-                Ok(())
-            } else {
-                Err(ServiceError::Failed { action })
-            }
-        })
+    let mut command = Command::new(&path);
+    command.arg(action).current_dir(&runner.folder);
+    control(action, path, command)
+}
+
+pub(crate) fn control(
+    action: &'static str,
+    path: PathBuf,
+    command: Command,
+) -> Result<(), ServiceError> {
+    match program::run(command, None) {
+        Ok(Ran::Well) => Ok(()),
+        Ok(Ran::Failed { output }) => Err(ServiceError::Failed { action, output }),
+        Err(source) => Err(ServiceError::NoScript { path, source }),
+    }
 }

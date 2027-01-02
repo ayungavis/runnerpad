@@ -32,10 +32,16 @@ pub fn run(
     } else {
         None
     };
+    output::message(format_args!("Removing the runner for {repo}"))?;
     uninstall(&runners)?;
     for (runner, is_registered) in runners.iter().zip(registered) {
         if let Some(token) = token.as_ref().filter(|_| is_registered) {
+            output::begin("Unregistering on GitHub")?;
             home.unregister(runner, token)?;
+            output::done(format_args!(
+                "Unregistered on GitHub{}",
+                service::label(runner, runners.len())
+            ))?;
         }
         delete(home, runner)?;
     }
@@ -45,7 +51,7 @@ pub fn run(
 pub fn run_local(home: &RunnerHome, repo: &RepoName, choice: Choice) -> Result<(), CliError> {
     let _lock = home.lock()?;
     let runners = choose(home, repo, choice)?;
-    output::message(
+    output::warning(
         "GitHub may still list this runner, and any job it is running will be cut off",
     )?;
     uninstall(&runners)?;
@@ -109,10 +115,16 @@ fn refused(runner: &InstalledRunner, choice: Choice, source: GitHubError) -> Cli
 
 fn uninstall(runners: &[InstalledRunner]) -> Result<(), CliError> {
     for runner in runners {
-        service::ensure_stopped(runner)?;
-        if runner.service.is_some() {
-            SystemServices.uninstall(runner)?;
+        if runner.service.is_none() {
+            continue;
         }
+        output::begin("Stopping the service")?;
+        service::ensure_stopped(runner)?;
+        SystemServices.uninstall(runner)?;
+        output::done(format_args!(
+            "Service stopped and removed{}",
+            service::label(runner, runners.len())
+        ))?;
     }
     Ok(())
 }

@@ -42,7 +42,7 @@ fn adds_starts_and_reports_a_new_runner() {
     assert_eq!(calls(&machine), ["install", "start"]);
     assert_eq!(
         outcome.stdout,
-        format!("Online. In me/App's workflow use:  runs-on: [self-hosted, {SYSTEM}, app]\n")
+        format!("Online. In me/App's workflow use:\n  runs-on: [self-hosted, {SYSTEM}, app]\n")
     );
 }
 

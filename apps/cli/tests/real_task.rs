@@ -44,7 +44,9 @@ Add-Type -Name Console -Namespace Test -MemberDefinition '
 [DllImport("kernel32.dll")] public static extern bool AttachConsole(int process);
 [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
 [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(int kind, int group);'
-$listener = Get-Process Runner.Listener | Where-Object { $_.Path.Contains($env:HOME_NAME) }
+$listener = if ($env:PROCESS_ID) { Get-Process -Id $env:PROCESS_ID } else {
+    Get-Process Runner.Listener | Where-Object { $_.Path.Contains($env:HOME_NAME) }
+}
 [void][Test.Console]::FreeConsole()
 if (-not [Test.Console]::AttachConsole($listener.Id)) { exit 3 }
 [void][Test.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
@@ -245,6 +247,45 @@ fn run_lets_the_runner_finish_when_interrupted() {
     within(10, "the end of runnerpad", || {
         child.0.try_wait().unwrap().is_some()
     });
+}
+
+#[test]
+#[ignore = "opens a console; run it on a CI machine"]
+fn ctrl_c_lets_a_registration_finish() {
+    assert_eq!(env::var("CI").as_deref(), Ok("true"), "only run this on CI");
+    let machine = Machine::new();
+    machine.install_app(
+        "echo x>registering\nping -n 15 127.0.0.1 >nul\necho {\"agentName\": \"pc-app\"}>.runner",
+    );
+    machine.github_repo("me/App", true, "");
+    machine.github(
+        "POST /repos/me/App/actions/runners/registration-token",
+        201,
+        r#"{"token": "one-time-secret"}"#,
+    );
+    let mut child = Program(
+        with_real_programs(&machine, &["add", "me/App"])
+            .creation_flags(NEW_CONSOLE)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let folder = machine.folder("me__App");
+    within(20, "registration", || folder.join("registering").is_file());
+    let sent = Command::new("powershell")
+        .args(["-NoProfile", "-Command", SEND_CTRL_C])
+        .env("PROCESS_ID", child.0.id().to_string())
+        .status();
+    assert!(sent.unwrap().success());
+    let mut code = None;
+    within(40, "the end of runnerpad", || {
+        code = child.0.try_wait().unwrap();
+        code.is_some()
+    });
+    assert_eq!(code.unwrap().code(), Some(130));
+    assert!(folder.join(".runner").is_file());
 }
 
 fn with_real_programs(machine: &Machine, arguments: &[&str]) -> Command {

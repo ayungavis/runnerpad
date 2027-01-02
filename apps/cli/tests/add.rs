@@ -124,7 +124,7 @@ fn keeps_your_github_login_away_from_the_runner_app() {
 #[test]
 fn prints_the_runner_apps_messages_apart_from_the_result() {
     let machine = machine_with(&format!("{REGISTERS}\necho connected to GitHub"));
-    let outcome = machine.run(&["add", "me/App"]);
+    let outcome = machine.run(&["add", "me/App", "--verbose"]);
     assert!(outcome.stderr.contains("connected to GitHub"));
     assert!(!outcome.stdout.contains("connected to GitHub"));
 }

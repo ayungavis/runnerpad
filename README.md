@@ -46,8 +46,15 @@ On Windows, follow [the steps for Windows](#on-windows) instead.
 
 `runnerpad up` registers the runner, starts it, waits until GitHub sees it online, and prints the line to use in your workflow:
 
-```yaml
-runs-on: [self-hosted, macOS, your-project]
+```text
+Setting up the runner for you/your-project
+  ok  Access to the repo
+  ok  GitHub's runner app is ready
+  ok  Registered on GitHub
+  ok  Service installed and started
+  ok  Connected to GitHub after 9 seconds
+Online. In you/your-project's workflow use:
+  runs-on: [self-hosted, macOS, your-project]
 ```
 
 On Linux, the label is `Linux` instead of `macOS`. On Windows, it is `Windows`.
@@ -124,7 +131,7 @@ With `--json`, a failed command prints the problem and its fix:
 }}
 ```
 
-Run `commands` in order. If `ask_user_first` is true, ask the user before you apply the fix: it needs a login or `sudo`, deletes something, or accepts a risk. The problems that `doctor --json` lists have the same fields.
+If one of GitHub's own programs failed, `output` holds what it printed. Run `commands` in order. If `ask_user_first` is true, ask the user before you apply the fix: it needs a login or `sudo`, deletes something, or accepts a risk. The problems that `doctor --json` lists have the same fields.
 
 ## Commands
 
@@ -143,6 +150,10 @@ Run `commands` in order. If `ask_user_first` is true, ask the user before you ap
 | `runnerpad update` | Download the newest runner app for future runners; existing ones update themselves |
 
 `start`, `stop` and `status` act on every runner of the repo, or on one with `--instance`. `runnerpad help COMMAND` shows every option.
+
+Every command accepts `--verbose`, which shows each request and everything GitHub's app prints, and `--quiet`, which only shows the result and problems. If a step fails, you see what GitHub's app printed without either.
+
+You can press Ctrl-C at any time. `runnerpad` finishes the current step, then says how to continue. The exit code is then 130.
 
 | Variable | What it does |
 | --- | --- |

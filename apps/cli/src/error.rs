@@ -96,7 +96,9 @@ impl CliError {
             Self::Lock(LockError::Failed(_)) => "lock_failed",
             Self::Register(error) => match error {
                 RegisterError::Exists(_) => "runner_exists",
-                RegisterError::NotUnregistered | RegisterError::NotDeleted { .. } => "not_removed",
+                RegisterError::NotUnregistered { .. } | RegisterError::NotDeleted { .. } => {
+                    "not_removed"
+                }
                 _ => "registration_failed",
             },
             Self::PublicRepo(_) => "public_repo",
@@ -115,6 +117,16 @@ impl CliError {
             Self::Unsupported => "unsupported_system",
             Self::ProblemsFound(_) => "problems_found",
             Self::Output(_) => "output_failed",
+        }
+    }
+
+    pub fn output(&self) -> Option<&str> {
+        match self {
+            Self::Register(
+                RegisterError::Refused { output, .. } | RegisterError::NotUnregistered { output },
+            )
+            | Self::Service(ServiceError::Failed { output, .. }) => Some(output),
+            _ => None,
         }
     }
 
@@ -150,7 +162,7 @@ impl CliError {
             }
             Self::Service(ServiceError::NoSystemd) => SYSTEMD_HELP.into(),
             Self::Service(_) => {
-                check_with_doctor("read the messages above, then check with: runnerpad doctor")
+                check_with_doctor("read the output above, then check with: runnerpad doctor")
             }
             Self::NotRunning { logs, .. } => check_with_doctor(format!(
                 "read the newest log in {}, then check with: runnerpad doctor",
@@ -211,7 +223,7 @@ fn register_fix(error: &RegisterError) -> Fix {
     match error {
         RegisterError::Exists(_) => Fix::text("see your runners with: runnerpad list")
             .with_commands(["runnerpad list".to_owned()]),
-        RegisterError::Refused { library_script } if cfg!(target_os = "linux") => {
+        RegisterError::Refused { library_script, .. } if cfg!(target_os = "linux") => {
             Fix::text(format!(
                 "if it reports missing dependencies, run: sudo '{}' and try again; \
                  it does not work with OpenSSL 4 yet, which Fedora 45 uses",

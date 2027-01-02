@@ -1,5 +1,5 @@
 use runner::{GitHub, GitHubStatus, InstalledRunner, RepoName, ServiceState, inspect};
-use runner_adapters::{RunnerHome, SystemServices, WorkFolder};
+use runner_adapters::{RunnerHome, SystemServices, UnfinishedStep, WorkFolder};
 
 use crate::{error::CliError, list::human_size, output, service};
 
@@ -92,6 +92,7 @@ fn clean(
         return Ok(Outcome::Freed(size));
     }
     work.empty_trash().map_err(not_cleaned)?;
+    let stopped = UnfinishedStep::begin();
     if is_running {
         service::ensure_stopped(runner)?;
     }
@@ -99,6 +100,7 @@ fn clean(
     if is_running {
         service::start_runner(home, runner)?;
     }
+    drop(stopped);
     moved
         .and_then(|()| work.empty_trash())
         .map_err(not_cleaned)?;

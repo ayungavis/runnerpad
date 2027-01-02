@@ -20,7 +20,7 @@ pub(crate) const RETRY_DELAYS: [Duration; 2] =
     [Duration::from_millis(500), Duration::from_millis(1500)];
 const SLOW_FAILURE: Duration = Duration::from_secs(10);
 
-use crate::AppError;
+use crate::{AppError, program::log};
 
 #[derive(Debug, thiserror::Error)]
 #[error("the GitHub API address must use https")]
@@ -128,7 +128,7 @@ impl GitHubApi {
         })
     }
 
-    pub(crate) fn download(&self, url: &str) -> io::Result<impl Read + use<>> {
+    pub(crate) fn download(&self, url: &str) -> io::Result<(impl Read + use<>, Option<u64>)> {
         if !is_secure(url) {
             return Err(io::Error::other("the download address must use https"));
         }
@@ -140,7 +140,10 @@ impl GitHubApi {
             .build()
             .call()
             .map_err(ureq::Error::into_io)?;
-        Ok(response.into_body().into_reader())
+        log(format_args!("GET {url}: {}", response.status().as_u16()));
+        let body = response.into_body();
+        let size = body.content_length();
+        Ok((body.into_reader(), size))
     }
 
     pub fn registration_token(&self, repo: &RepoName) -> Result<SecretString, GitHubError> {
@@ -153,7 +156,7 @@ impl GitHubApi {
 
     fn runner_token(&self, repo: &RepoName, kind: &str) -> Result<SecretString, GitHubError> {
         let path = format!("/repos/{repo}/actions/runners/{kind}");
-        self.ask(|| {
+        self.ask(&format!("POST {path}"), || {
             self.authorized(self.agent.post(format!("{}{path}", self.url)))
                 .send_empty()
         })
@@ -161,7 +164,7 @@ impl GitHubApi {
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, GitHubError> {
-        self.ask(|| {
+        self.ask(&format!("GET {path}"), || {
             self.authorized(self.agent.get(format!("{}{path}", self.url)))
                 .call()
         })
@@ -169,12 +172,21 @@ impl GitHubApi {
 
     fn ask<T: DeserializeOwned>(
         &self,
+        request: &str,
         send: impl Fn() -> Result<Response<Body>, ureq::Error>,
     ) -> Result<T, GitHubError> {
         let mut delays = RETRY_DELAYS.iter();
         loop {
             let started = Instant::now();
-            let answer = read_json(send());
+            let response = send();
+            log(format_args!(
+                "{request}: {} ({} ms)",
+                response
+                    .as_ref()
+                    .map_or_else(ToString::to_string, |r| r.status().as_u16().to_string()),
+                started.elapsed().as_millis()
+            ));
+            let answer = read_json(response);
             if !matches!(&answer, Err(error) if error.is_temporary()) {
                 return answer;
             }

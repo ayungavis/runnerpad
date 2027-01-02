@@ -1,7 +1,7 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 use runner::{InstalledRunner, RepoName};
@@ -10,6 +10,7 @@ use secrecy::{ExposeSecret, SecretString};
 use crate::{
     RunnerHome,
     app::{CONFIG_SCRIPT, remove_folder},
+    program::{self, Ran},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -19,9 +20,12 @@ pub enum RegisterError {
     #[error("could not read this machine's name")]
     NoHostName,
     #[error("GitHub's runner app could not register the runner")]
-    Refused { library_script: PathBuf },
+    Refused {
+        library_script: PathBuf,
+        output: String,
+    },
     #[error("GitHub's runner app could not unregister the runner")]
-    NotUnregistered,
+    NotUnregistered { output: String },
     #[error("could not delete {path}")]
     NotDeleted { path: PathBuf, source: io::Error },
     #[error("could not change {path}")]
@@ -54,17 +58,15 @@ impl RunnerHome {
         runner: &InstalledRunner,
         token: &SecretString,
     ) -> Result<(), RegisterError> {
-        let status = config_script(&runner.folder, token)
-            .arg("remove")
-            .status()
-            .map_err(|source| RegisterError::Folder {
-                path: runner.folder.clone(),
-                source,
-            })?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(RegisterError::NotUnregistered)
+        let mut command = config_script(&runner.folder, token);
+        command.arg("remove");
+        let ran = program::run(command, Some(token)).map_err(|source| RegisterError::Folder {
+            path: runner.folder.clone(),
+            source,
+        })?;
+        match ran {
+            Ran::Well => Ok(()),
+            Ran::Failed { output } => Err(RegisterError::NotUnregistered { output }),
         }
     }
 
@@ -95,26 +97,29 @@ impl RunnerHome {
         remove_folder(&folder).map_err(failed)?;
         let registered = copy_folder(&self.current_app(), &folder)
             .and_then(|()| configure(&folder, repo, &name, token));
-        if matches!(registered, Ok(true)) {
+        if matches!(registered, Ok(Ran::Well)) {
             return Ok(());
         }
         remove_folder(&folder).map_err(failed)?;
         remove_empty_parent(&folder, instance);
-        registered.map_err(failed)?;
-        Err(RegisterError::Refused {
-            library_script: self.library_script(),
-        })
+        match registered.map_err(failed)? {
+            Ran::Well => Ok(()),
+            Ran::Failed { output } => Err(RegisterError::Refused {
+                library_script: self.library_script(),
+                output,
+            }),
+        }
     }
 }
 
-fn configure(folder: &Path, repo: &RepoName, name: &str, token: &SecretString) -> io::Result<bool> {
+fn configure(folder: &Path, repo: &RepoName, name: &str, token: &SecretString) -> io::Result<Ran> {
     let mut command = config_script(folder, token);
     command
         .args(["--unattended", "--url"])
         .arg(format!("https://github.com/{repo}"))
         .args(["--name", name, "--labels", &repo.label()])
         .args(["--work", "_work", "--replace"]);
-    Ok(command.status()?.success())
+    program::run(command, Some(token))
 }
 
 fn config_script(folder: &Path, token: &SecretString) -> Command {
@@ -123,9 +128,7 @@ fn config_script(folder: &Path, token: &SecretString) -> Command {
         .current_dir(folder)
         .env("ACTIONS_RUNNER_INPUT_TOKEN", token.expose_secret())
         .env_remove("GH_TOKEN")
-        .env_remove("GITHUB_TOKEN")
-        .stdin(Stdio::null())
-        .stdout(io::stderr());
+        .env_remove("GITHUB_TOKEN");
     command
 }
 

@@ -18,12 +18,19 @@ pub fn install(
     platform: Platform,
 ) -> Result<String, CliError> {
     let release = github.latest_app(platform)?;
-    if !home.has_app(&release) {
-        output::message(format_args!(
-            "Downloading GitHub's runner app {}",
-            release.version
-        ))?;
+    if home.has_app(&release) {
+        home.install_app(github, &release, &|_| ())?;
+    } else {
+        let app = format!("GitHub's runner app {}", release.version);
+        output::begin_slow(format_args!("Downloading {app}"))?;
+        home.install_app(github, &release, &|percent| {
+            let _ = if percent < 100 {
+                output::update(format_args!("Downloading {app}: {percent}%"))
+            } else {
+                output::update(format_args!("Checking and unpacking {app}"))
+            };
+        })?;
+        output::done(format_args!("Downloaded {app}"))?;
     }
-    home.install_app(github, &release)?;
     Ok(release.version)
 }

@@ -20,13 +20,28 @@ use clap::{Args, Parser, Subcommand};
 use error::CliError;
 use remove::Choice;
 use runner::{Platform, RepoName};
-use runner_adapters::{GitHubApi, RunnerHome, current_repo, is_root};
+use runner_adapters::{GitHubApi, RunnerHome, be_verbose, current_repo, is_root, on_interrupt};
 
 #[derive(Debug, Parser)]
 #[command(name = "runnerpad", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    #[arg(
+        long,
+        short,
+        global = true,
+        help = "Show every request and everything that GitHub's app prints"
+    )]
+    verbose: bool,
+    #[arg(
+        long,
+        short,
+        global = true,
+        conflicts_with = "verbose",
+        help = "Only show the result and problems"
+    )]
+    quiet: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -142,6 +157,18 @@ fn main() -> ExitCode {
         }
         error.exit()
     });
+    if cli.verbose {
+        be_verbose();
+    }
+    if cli.quiet {
+        output::be_quiet();
+    }
+    if cli.command.changes_runners() {
+        let as_json = cli.command.wants_json();
+        on_interrupt(move || {
+            let _ = output::interrupted(&this_command(), as_json);
+        });
+    }
     match run(&cli) {
         Ok(code) => code,
         Err(error) => {
@@ -151,7 +178,22 @@ fn main() -> ExitCode {
     }
 }
 
+fn this_command() -> String {
+    let arguments = env::args_os().skip(1);
+    let arguments: Vec<_> = arguments
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    format!("runnerpad {}", arguments.join(" "))
+}
+
 impl Command {
+    fn changes_runners(&self) -> bool {
+        !matches!(
+            self,
+            Self::Doctor { .. } | Self::List { .. } | Self::Run(_) | Self::Status(_)
+        )
+    }
+
     fn wants_json(&self) -> bool {
         matches!(
             self,

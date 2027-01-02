@@ -28,9 +28,6 @@ sha2.workspace = true
 tar.workspace = true
 tempfile.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-ctrlc.workspace = true
-
 [target.'cfg(windows)'.dev-dependencies]
 zip.workspace = true
 

@@ -7,7 +7,7 @@ use runner::{
     GitHub, GitHubError, GitHubStatus, InstalledRunner, Level, OncePerRepo, Platform, RepoName,
     check_space, inspect, missing_instances,
 };
-use runner_adapters::{GitHubApi, RunnerHome, SystemServices, available_space};
+use runner_adapters::{GitHubApi, RunnerHome, SystemServices, UnfinishedStep, available_space};
 use serde::Serialize;
 
 use crate::{add, error::CliError, output, service};
@@ -43,6 +43,7 @@ pub fn run(
     options: Options,
 ) -> Result<(), CliError> {
     output::message(format_args!("Setting up the runner for {repo}"))?;
+    service::check_manager()?;
     let lock = home.lock()?;
     let mut runners = registered(home, repo)?;
     let repo = &runners
@@ -50,10 +51,13 @@ pub fn run(
         .map_or_else(|| repo.clone(), |runner| runner.repo.clone());
     add::check_visibility(github, repo, options.allow_public)?;
     check_registrations(&runners, github)?;
+    let total = runners.len().max(options.count);
     for runner in &runners {
+        let step = UnfinishedStep::begin();
         let updated = service::update(runner, github);
-        service::start_runner(home, runner)?;
+        service::start_with_progress(home, runner, &service::label(runner, total))?;
         updated?;
+        drop(step);
     }
     let present: Vec<_> = runners.iter().map(|runner| runner.instance).collect();
     let missing = missing_instances(&present, options.count);
@@ -61,15 +65,28 @@ pub fn run(
         warn_about_space(home)?;
         let token = add::prepare(home, github, platform, repo)?;
         for instance in missing {
-            home.register(repo, instance, &token)?;
-            service::start_runner(home, &service::find_one(home, repo, Some(instance), "")?)?;
+            let label = if total > 1 {
+                format!(" (#{instance})")
+            } else {
+                String::new()
+            };
+            add::register(home, repo, instance, &token, &label)?;
+            let runner = service::find_one(home, repo, Some(instance), "")?;
+            service::start_with_progress(home, &runner, &label)?;
         }
         runners = registered(home, repo)?;
     }
     service::keep_after_logout()?;
     drop(lock);
-    output::message(format_args!("Waiting for GitHub to see {repo} online"))?;
+    output::begin_slow("Waiting for GitHub to see it online")?;
+    let started = Instant::now();
     wait_until_online(&runners, github, options.timeout)?;
+    let waited = match started.elapsed().as_secs() {
+        0 => String::new(),
+        1 => " after 1 second".to_owned(),
+        seconds => format!(" after {seconds} seconds"),
+    };
+    output::done(format_args!("Connected to GitHub{waited}"))?;
     print_ready(platform, repo, runners, options.json)?;
     Ok(())
 }
@@ -134,7 +151,7 @@ fn print_ready(
         };
         let runs_on = runs_on.join(", ");
         output::result(format_args!(
-            "Online{count}. In {repo}'s workflow use:  runs-on: [{runs_on}]"
+            "Online{count}. In {repo}'s workflow use:\n  runs-on: [{runs_on}]"
         ))
     }
 }

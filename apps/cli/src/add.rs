@@ -15,7 +15,7 @@ pub fn run(
     home.check_unused(repo, 1)?;
     check_visibility(github, repo, allow_public)?;
     let token = prepare(home, github, platform, repo)?;
-    home.register(repo, 1, &token)?;
+    register(home, repo, 1, &token, "")?;
     output::result(format_args!(
         "Registered. In {repo}'s workflow use:  runs-on: [{}]\nThen start it:  runnerpad start {repo}",
         runs_on(platform, repo).join(", ")
@@ -41,10 +41,25 @@ pub fn prepare(
     platform: Platform,
     repo: &RepoName,
 ) -> Result<SecretString, CliError> {
+    let token = github.registration_token(repo)?;
+    output::done("Access to the repo")?;
     if !home.has_current_app() {
         update::install(home, github, platform)?;
     }
-    Ok(github.registration_token(repo)?)
+    output::done("GitHub's runner app is ready")?;
+    Ok(token)
+}
+
+pub fn register(
+    home: &RunnerHome,
+    repo: &RepoName,
+    instance: u32,
+    token: &SecretString,
+    label: &str,
+) -> Result<(), CliError> {
+    output::begin("Registering on GitHub")?;
+    home.register(repo, instance, token)?;
+    Ok(output::done(format_args!("Registered on GitHub{label}"))?)
 }
 
 pub fn runs_on(platform: Platform, repo: &RepoName) -> [String; 3] {

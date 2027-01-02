@@ -21,9 +21,9 @@ fn adds_and_starts_the_missing_runners() {
     let outcome = up(&machine, &["--count", "3"]);
     assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
     assert!(
-        outcome
-            .stdout
-            .starts_with("Online (3 runners). In me/App's workflow use:  runs-on: [self-hosted, "),
+        outcome.stdout.starts_with(
+            "Online (3 runners). In me/App's workflow use:\n  runs-on: [self-hosted, "
+        ),
         "{}",
         outcome.stdout
     );
