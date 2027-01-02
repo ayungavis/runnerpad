@@ -137,6 +137,9 @@ pub fn run(
         .current_dir(&runner.folder)
         .env_remove("GH_TOKEN")
         .env_remove("GITHUB_TOKEN");
+    if cfg!(windows) {
+        command.env("PSExecutionPolicyPreference", "RemoteSigned");
+    }
     let source = replace_process(&mut command);
     Err(ServiceError::NoScript { path, source }.into())
 }

@@ -12,7 +12,8 @@ build_name() {
   case "$(uname -s)" in
     Darwin) system="apple-darwin" ;;
     Linux) system="unknown-linux-musl" ;;
-    *) fail "runnerpad only supports Mac and Linux for now" ;;
+    MINGW* | MSYS* | CYGWIN*) fail "on Windows, run this in PowerShell: irm $RELEASES/latest/download/install.ps1 | iex" ;;
+    *) fail "this installer only supports Mac and Linux" ;;
   esac
   processor="$(uname -m)"
   if [ "$system" = "apple-darwin" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then

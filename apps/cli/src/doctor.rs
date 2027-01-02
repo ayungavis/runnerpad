@@ -60,8 +60,8 @@ fn check_platform(platform: &Result<Platform, CliError>) -> Check {
         Ok(Platform::WindowsArm64 | Platform::WindowsX64) => Check::ok("supported Windows PC"),
         Err(CliError::Root) => Check::fail(CliError::Root.to_string(), ROOT_HELP),
         Err(_) => Check::fail(
-            "this system is not supported yet",
-            "use a Mac or Linux; Windows is planned",
+            "this system is not supported",
+            "use a Mac, Linux or Windows on an x64 or ARM64 processor",
         ),
     }
 }

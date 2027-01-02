@@ -11,41 +11,54 @@ function Get-App([string[]]$names) {
 }
 
 $listeners = @(Get-App 'Runner.Listener')
-if ($listeners) {
+if ($listeners -or @($task.GetInstances(0))) {
     $source = 'using System; using System.Runtime.InteropServices;
-        public static class RunnerConsole {
+        public static class RunnerProcess {
             [DllImport("kernel32.dll")] public static extern bool FreeConsole();
             [DllImport("kernel32.dll")] public static extern bool AttachConsole(int process);
             [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
             [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(int kind, int group);
+            [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process, int kind, [Out] IntPtr[] data, int size, out int length);
+            public static int Parent(IntPtr process) {
+                IntPtr[] data = new IntPtr[6];
+                int length;
+                return NtQueryInformationProcess(process, 0, data, data.Length * IntPtr.Size, out length) == 0 ? data[5].ToInt32() : 0;
+            }
         }'
     $options = [CodeDom.Compiler.CompilerParameters]::new()
     $options.GenerateInMemory = $true
     $compiled = [Microsoft.CSharp.CSharpCodeProvider]::new().CompileAssemblyFromSource($options, $source)
-    $console = $compiled.CompiledAssembly.GetType('RunnerConsole')
-    foreach ($listener in $listeners) {
-        [void]$console::FreeConsole()
-        if ($console::AttachConsole($listener.Id)) {
-            [void]$console::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
-            [void]$console::GenerateConsoleCtrlEvent(0, 0)
+    $native = $compiled.CompiledAssembly.GetType('RunnerProcess')
+    $asked = @(foreach ($listener in $listeners) {
+        [void]$native::FreeConsole()
+        if ($native::AttachConsole($listener.Id)) {
+            [void]$native::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+            [void]$native::GenerateConsoleCtrlEvent(0, 0)
+            $listener
         }
-    }
+    })
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
-    foreach ($listener in $listeners) {
+    foreach ($listener in $asked) {
         $left = ($deadline - [DateTime]::UtcNow).TotalMilliseconds
         [void]$listener.WaitForExit([Math]::Max(0, $left))
     }
 }
 
-$launchers = @(foreach ($instance in $task.GetInstances(0)) { $instance.EnginePID })
-$running = @(([wmisearcher]'SELECT ProcessId, ParentProcessId FROM Win32_Process').Get())
-for ($i = 0; $i -lt $launchers.Count; $i++) {
-    foreach ($process in $running) {
-        if ($process.ParentProcessId -eq $launchers[$i]) { $launchers += $process.ProcessId }
+$tree = @(foreach ($instance in $task.GetInstances(0)) {
+    try { [Diagnostics.Process]::GetProcessById($instance.EnginePID) } catch { }
+})
+$parents = @{}
+if ($tree) {
+    foreach ($process in [Diagnostics.Process]::GetProcesses()) {
+        try { $parents[$process] = $native::Parent($process.Handle) } catch { }
+    }
+}
+for ($i = 0; $i -lt $tree.Count; $i++) {
+    foreach ($process in $parents.Keys) {
+        if ($parents[$process] -eq $tree[$i].Id -and $process.StartTime -ge $tree[$i].StartTime) { $tree += $process }
     }
 }
 $task.Stop(0)
-$left = @(foreach ($id in $launchers) { try { [Diagnostics.Process]::GetProcessById($id) } catch { } })
-$left += @(Get-App 'Runner.Listener', 'Runner.Worker')
+$left = $tree + @(Get-App 'Runner.Listener', 'Runner.Worker')
 foreach ($process in $left) { try { $process.Kill() } catch { } }
 foreach ($process in $left) { try { [void]$process.WaitForExit(10000) } catch { } }

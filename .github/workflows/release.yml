@@ -134,4 +134,3 @@ jobs:
       - run: '& "$env:LOCALAPPDATA/Programs/runnerpad/runnerpad.exe" doctor'
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNNERPAD_EXPERIMENTAL: windows

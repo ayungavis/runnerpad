@@ -130,8 +130,11 @@ pub enum CliError {
     #[error("GitHub's runner app does not run as root")]
     #[diagnostic(code(runnerpad::root), help("{}", ROOT_HELP))]
     Root,
-    #[error("runnerpad does not support this system yet")]
-    #[diagnostic(code(runnerpad::unsupported), help("use a Mac or Linux"))]
+    #[error("runnerpad does not support this system")]
+    #[diagnostic(
+        code(runnerpad::unsupported),
+        help("use a Mac, Linux or Windows on an x64 or ARM64 processor")
+    )]
     Unsupported,
     #[error("problems found: {0}")]
     #[diagnostic(code(runnerpad::problems_found))]

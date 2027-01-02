@@ -37,6 +37,16 @@ fn keeps_your_github_login_away_from_jobs() {
     assert_eq!(outcome.stdout.trim(), "login=");
 }
 
+#[cfg(windows)]
+#[test]
+fn lets_jobs_run_powershell_scripts() {
+    let machine = machine_with("powershell -NoProfile -Command Get-ExecutionPolicy");
+    let mut command = machine.command(&["run", "me/App"]);
+    command.env("PATH", std::env::var_os("PATH").unwrap());
+    command.env("PSExecutionPolicyPreference", "Restricted");
+    assert_eq!(outcome(&mut command).stdout.trim(), "RemoteSigned");
+}
+
 #[test]
 fn explains_a_missing_runner_app() {
     let machine = Machine::new();

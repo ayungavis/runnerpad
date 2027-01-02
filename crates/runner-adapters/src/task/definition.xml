@@ -35,7 +35,7 @@
   <Actions Context="Author">
     <Exec>
       <Command>conhost.exe</Command>
-      <Arguments>--headless cmd.exe /d /c .\run.cmd</Arguments>
+      <Arguments>--headless cmd.exe /d /c set PSExecutionPolicyPreference=RemoteSigned&amp;&amp; .\run.cmd</Arguments>
       <WorkingDirectory>{folder}</WorkingDirectory>
     </Exec>
   </Actions>

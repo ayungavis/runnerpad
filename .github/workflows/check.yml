@@ -59,7 +59,6 @@ jobs:
           ./target/debug/runnerpad.exe doctor
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNNERPAD_EXPERIMENTAL: windows
       - name: Test real scheduled tasks
         if: runner.os == 'Windows'
         run: cargo test --locked -p cli --test real_task -- --ignored
@@ -103,4 +102,3 @@ jobs:
           & "$env:RUNNER_TEMP/try/runnerpad.exe" doctor
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNNERPAD_EXPERIMENTAL: windows

@@ -1,6 +1,6 @@
 # Agent guide
 
-`runnerpad` manages self-hosted GitHub Actions runners. It is a Rust program for Mac and Linux. Windows is planned. Read `README.md` for the commands and layout.
+`runnerpad` manages self-hosted GitHub Actions runners. It is a Rust program for Mac, Linux and Windows. Read `README.md` for the commands and layout.
 
 ## Safety
 

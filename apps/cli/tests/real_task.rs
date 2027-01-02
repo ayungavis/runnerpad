@@ -28,7 +28,7 @@ class Listener {
             return 0;
         }
         if (args[0] == "remove") return File.Exists(folder + ".service") ? 1 : 0;
-        Log("start " + System.Diagnostics.Process.GetCurrentProcess().PriorityClass);
+        Log("start " + System.Diagnostics.Process.GetCurrentProcess().PriorityClass + " " + Environment.GetEnvironmentVariable("PSExecutionPolicyPreference"));
         bool stop = false;
         Console.CancelKeyPress += (sender, key) => { key.Cancel = true; stop = !File.Exists(folder + "stubborn"); };
         while (!stop && !File.Exists(folder + "quit")) Thread.Sleep(100);
@@ -96,8 +96,7 @@ impl RealRunner {
         let mut command = Command::new(env!("CARGO_BIN_EXE_runnerpad"));
         command
             .args(arguments)
-            .env("RUNNERPAD_HOME", self.home.path())
-            .env("RUNNERPAD_EXPERIMENTAL", "windows");
+            .env("RUNNERPAD_HOME", self.home.path());
         command
     }
 
@@ -186,7 +185,7 @@ fn controls_a_real_task() {
 
     runner.succeeds(&["stop", "me/App"]);
     assert_eq!(runner.state(), "stopped");
-    assert_eq!(runner.log(), ["start Normal", "asked to stop"]);
+    assert_eq!(runner.log(), ["start Normal RemoteSigned", "asked to stop"]);
     assert!(runner.is_unused());
 
     runner.succeeds(&["start", "me/App"]);

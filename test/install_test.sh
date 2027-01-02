@@ -158,6 +158,11 @@ echo FreeBSD >"$FAKE/system"
 install env
 check "are refused" fails_with "only supports Mac and Linux"
 
+new_case "Git Bash on Windows"
+echo MINGW64_NT-10.0-26100 >"$FAKE/system"
+install env
+check "names the Windows installer" fails_with "install.ps1 | iex"
+
 [[ $FAILURES -eq 0 ]] || {
   echo "$FAILURES failed"
   exit 1

@@ -242,9 +242,9 @@ fn platform() -> Result<Platform, CliError> {
         Platform::LinuxArm64
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         Platform::LinuxX64
-    } else if cfg!(all(windows, target_arch = "aarch64")) && is_trying_windows() {
+    } else if cfg!(all(windows, target_arch = "aarch64")) {
         Platform::WindowsArm64
-    } else if cfg!(all(windows, target_arch = "x86_64")) && is_trying_windows() {
+    } else if cfg!(all(windows, target_arch = "x86_64")) {
         Platform::WindowsX64
     } else {
         return Err(CliError::Unsupported);
@@ -254,10 +254,6 @@ fn platform() -> Result<Platform, CliError> {
     } else {
         Ok(platform)
     }
-}
-
-fn is_trying_windows() -> bool {
-    env::var("RUNNERPAD_EXPERIMENTAL").is_ok_and(|experiment| experiment == "windows")
 }
 
 fn runner_home() -> Result<RunnerHome, CliError> {
