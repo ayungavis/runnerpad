@@ -1,6 +1,6 @@
 [package]
 name = "cli"
-description = "Manage self-hosted GitHub Actions runners on this machine, one per repo"
+description = "Manage self-hosted GitHub Actions runners on this machine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

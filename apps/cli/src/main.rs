@@ -32,9 +32,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    #[command(about = "Register a runner for a repo")]
+    #[command(about = "Only register the first runner for a repo")]
     Add {
-        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Repo on GitHub, such as octocat/hello-world")]
         repo: RepoName,
         #[arg(
             long,
@@ -44,7 +44,7 @@ enum Command {
     },
     #[command(about = "Delete the checkouts and build files of idle runners")]
     Clean {
-        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Clean only this repo's runners instead of all")]
         repo: Option<RepoName>,
         #[arg(
             long,
@@ -83,17 +83,19 @@ enum Command {
         )]
         local: bool,
     },
-    #[command(about = "Install the login service if needed, then start it")]
+    #[command(about = "Install the services of a repo's runners if needed, then start them")]
     Start(Target),
-    #[command(about = "Run in this terminal instead of as a service")]
+    #[command(about = "Run one runner in this terminal instead of as a service")]
     Run(Target),
-    #[command(about = "Show the service's state")]
+    #[command(about = "Show the state of the services of a repo's runners")]
     Status(Target),
-    #[command(about = "Stop the service")]
+    #[command(about = "Stop the services of a repo's runners")]
     Stop(Target),
-    #[command(about = "Add the runner if missing, start it and wait until it is online")]
+    #[command(
+        about = "Add a runner if there is none, start the repo's runners and wait until they are online"
+    )]
     Up {
-        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+        #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Repo on GitHub; defaults to the current folder's repo")]
         repo: Option<RepoName>,
         #[arg(
             long,
@@ -111,7 +113,7 @@ enum Command {
             long,
             value_name = "SECONDS",
             default_value_t = 60,
-            help = "How long to wait for the runner to come online"
+            help = "How long to wait for the runners to come online"
         )]
         timeout: u64,
         #[arg(long, help = "Print JSON for scripts and agents")]
@@ -123,7 +125,7 @@ enum Command {
 
 #[derive(Debug, Args)]
 struct Target {
-    #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse)]
+    #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Repo on GitHub, such as octocat/hello-world")]
     repo: RepoName,
     #[arg(
         long,

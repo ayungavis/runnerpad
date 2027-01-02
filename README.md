@@ -133,6 +133,18 @@ For scripts, `up`, `list` and `doctor` accept `--json`. No command asks question
 
 To update `runnerpad` itself, run the install command again, then `runnerpad doctor`, which tells you if your runners need an update too. To uninstall it, remove each runner with `runnerpad remove`, then delete `~/.local/bin/runnerpad` and `~/.runnerpad`. On Windows, delete `%LOCALAPPDATA%\Programs\runnerpad` and `%USERPROFILE%\.runnerpad`, and remove the first from your PATH.
 
+## What stays the same
+
+From `1.0.0` on, updates within `1.x` won't break your scripts or your runners:
+
+- **Commands and options** are not renamed or removed, and `up` stays safe to run again.
+- **Exit codes** keep their meaning.
+- **JSON output** keeps its fields and their values. New ones may appear, so ignore what you don't know.
+- **Runners you already have** keep working. If one needs a change, `runnerpad doctor` says so.
+- **`RUNNERPAD_HOME` and `GH_TOKEN`** keep working.
+
+Everything else can change, including the text that commands print for people. Use `--json` in scripts.
+
 ## Security
 
 - **Jobs run as your user, without a sandbox.** Anyone who can run a workflow in a connected repo can read your files and run commands on your machine. On Linux, use a separate user without `sudo` rights. On Windows, use one without administrator rights.

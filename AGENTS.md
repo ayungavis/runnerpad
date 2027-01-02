@@ -13,7 +13,7 @@
 ## Changing the code
 
 - Never add interactive prompts; scripts and agents run these commands unattended.
-- JSON fields may be added, never renamed or removed.
+- Commands, options, exit codes, and JSON fields and values may be added, never renamed or removed. `apps/cli/tests/stable.rs` guards this, so never edit it to make a change pass.
 - Run `make check` before finishing, and report the result.
 - Never tag, push or run `make release`. Releases are the maintainer's decision.
 - Add a case to `test/install_test.sh` when `install.sh` changes, and to `test/install_test.ps1` when `install.ps1` changes.
