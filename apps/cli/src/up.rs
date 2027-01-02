@@ -1,6 +1,5 @@
 use std::{
-    io::{self, Write},
-    thread,
+    io, thread,
     time::{Duration, Instant},
 };
 
@@ -11,7 +10,7 @@ use runner::{
 use runner_adapters::{GitHubApi, RunnerHome, SystemServices, available_space};
 use serde::Serialize;
 
-use crate::{add, error::CliError, service};
+use crate::{add, error::CliError, output, service};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
@@ -43,7 +42,7 @@ pub fn run(
     repo: &RepoName,
     options: Options,
 ) -> Result<(), CliError> {
-    writeln!(io::stderr().lock(), "Setting up the runner for {repo}")?;
+    output::message(format_args!("Setting up the runner for {repo}"))?;
     let lock = home.lock()?;
     let mut runners = registered(home, repo)?;
     let repo = &runners
@@ -69,10 +68,7 @@ pub fn run(
     }
     service::keep_after_logout()?;
     drop(lock);
-    writeln!(
-        io::stderr().lock(),
-        "Waiting for GitHub to see {repo} online"
-    )?;
+    output::message(format_args!("Waiting for GitHub to see {repo} online"))?;
     wait_until_online(&runners, github, options.timeout)?;
     print_ready(platform, repo, runners, options.json)?;
     Ok(())
@@ -87,7 +83,7 @@ fn registered(home: &RunnerHome, repo: &RepoName) -> Result<Vec<InstalledRunner>
 fn check_registrations(runners: &[InstalledRunner], github: &impl GitHub) -> Result<(), CliError> {
     let github = OncePerRepo::new(github);
     for runner in runners {
-        if read_status(runner, &github)? == GitHubStatus::NotRegistered {
+        if read_status(runner, &github)?.0 == GitHubStatus::NotRegistered {
             return Err(CliError::LostRegistration {
                 runner: runner.title(),
                 fix: runner.register_again(),
@@ -106,7 +102,7 @@ fn warn_about_space(home: &RunnerHome) -> io::Result<()> {
         return Ok(());
     }
     let fix = check.fix.unwrap_or_default();
-    writeln!(io::stderr().lock(), "warning: {}; {fix}", check.message)
+    output::warning(format_args!("{}; {fix}", check.message))
 }
 
 fn print_ready(
@@ -116,7 +112,6 @@ fn print_ready(
     json: bool,
 ) -> io::Result<()> {
     let runs_on = add::runs_on(platform, repo);
-    let mut stdout = io::stdout().lock();
     if json {
         let ready = Ready {
             repo: repo.to_string(),
@@ -131,18 +126,16 @@ fn print_ready(
                 })
                 .collect(),
         };
-        serde_json::to_writer(&mut stdout, &ready)?;
-        writeln!(stdout)
+        output::json(&ready)
     } else {
         let count = match runners.len() {
             1 => String::new(),
             count => format!(" ({count} runners)"),
         };
         let runs_on = runs_on.join(", ");
-        writeln!(
-            stdout,
+        output::result(format_args!(
             "Online{count}. In {repo}'s workflow use:  runs-on: [{runs_on}]"
-        )
+        ))
     }
 }
 
@@ -153,10 +146,13 @@ fn wait_until_online(
 ) -> Result<(), CliError> {
     let deadline = Instant::now() + timeout;
     loop {
-        let Some(offline) = first_offline(runners, github)? else {
+        let Some((offline, error)) = first_offline(runners, github)? else {
             return Ok(());
         };
         if Instant::now() >= deadline {
+            if let Some(error) = error {
+                return Err(error.into());
+            }
             return Err(CliError::NotOnline {
                 runner: offline.title(),
                 logs: offline.folder.join("_diag"),
@@ -169,20 +165,24 @@ fn wait_until_online(
 fn first_offline<'a>(
     runners: &'a [InstalledRunner],
     github: &impl GitHub,
-) -> Result<Option<&'a InstalledRunner>, CliError> {
+) -> Result<Option<(&'a InstalledRunner, Option<GitHubError>)>, CliError> {
     let github = OncePerRepo::new(github);
     for runner in runners {
-        if read_status(runner, &github)? != GitHubStatus::Online {
-            return Ok(Some(runner));
+        let (status, error) = read_status(runner, &github)?;
+        if status != GitHubStatus::Online {
+            return Ok(Some((runner, error)));
         }
     }
     Ok(None)
 }
 
-fn read_status(runner: &InstalledRunner, github: &impl GitHub) -> Result<GitHubStatus, CliError> {
+fn read_status(
+    runner: &InstalledRunner,
+    github: &impl GitHub,
+) -> Result<(GitHubStatus, Option<GitHubError>), CliError> {
     let report = inspect(runner.clone(), github, &SystemServices);
     match report.error {
-        Some(error @ (GitHubError::Unauthorized | GitHubError::NoAccess)) => Err(error.into()),
-        _ => Ok(report.status),
+        Some(error) if !error.is_temporary() => Err(error.into()),
+        error => Ok((report.status, error)),
     }
 }

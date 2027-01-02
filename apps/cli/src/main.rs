@@ -3,6 +3,7 @@ mod clean;
 mod doctor;
 mod error;
 mod list;
+mod output;
 mod remove;
 mod service;
 mod up;
@@ -10,7 +11,6 @@ mod update;
 
 use std::{
     env,
-    io::{self, Write},
     path::{self, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -18,7 +18,6 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use error::CliError;
-use miette::MietteHandlerOpts;
 use remove::Choice;
 use runner::{Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome, current_repo, is_root};
@@ -137,25 +136,27 @@ struct Target {
 }
 
 fn main() -> ExitCode {
-    match run(&Cli::parse()) {
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        if error.use_stderr() && env::args_os().any(|argument| argument == "--json") {
+            let _ = output::wrong_usage(&error.to_string());
+        }
+        error.exit()
+    });
+    match run(&cli) {
         Ok(code) => code,
         Err(error) => {
-            let _ = report(error);
+            let _ = output::failure(&error, cli.command.wants_json());
             ExitCode::FAILURE
         }
     }
 }
 
-fn report(error: CliError) -> io::Result<()> {
-    let mut stderr = io::stderr().lock();
-    match error {
-        CliError::ProblemsFound(_) => writeln!(stderr, "runnerpad: {error}"),
-        error => {
-            let _ = miette::set_hook(Box::new(|_| {
-                Box::new(MietteHandlerOpts::new().wrap_lines(false).build())
-            }));
-            writeln!(stderr, "{:?}", miette::Report::new(error))
-        }
+impl Command {
+    fn wants_json(&self) -> bool {
+        matches!(
+            self,
+            Self::Doctor { json: true } | Self::List { json: true } | Self::Up { json: true, .. }
+        )
     }
 }
 

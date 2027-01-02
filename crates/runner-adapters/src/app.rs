@@ -2,12 +2,13 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
+    thread,
 };
 
 use runner::GitHubError;
 use sha2::{Digest, Sha256};
 
-use crate::{AppRelease, GitHubApi, RunnerHome};
+use crate::{AppRelease, GitHubApi, RunnerHome, github::RETRY_DELAYS};
 
 pub(crate) const CONFIG_SCRIPT: &str = if cfg!(windows) {
     "config.cmd"
@@ -60,7 +61,14 @@ impl RunnerHome {
         let dist = self.path().join("dist");
         if !self.has_app(release) {
             let staging = dist.join(".download");
-            let installed = download_app(&dist, &staging, github, release);
+            let mut installed = download_app(&dist, &staging, github, release);
+            for delay in RETRY_DELAYS {
+                if !matches!(installed, Err(AppError::Download { .. })) {
+                    break;
+                }
+                thread::sleep(delay);
+                installed = download_app(&dist, &staging, github, release);
+            }
             let cleaned = fs::remove_dir_all(&staging);
             installed?;
             cleaned.map_err(|source| store_error(&dist, source))?;

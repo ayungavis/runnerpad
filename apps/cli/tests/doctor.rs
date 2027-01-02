@@ -191,8 +191,31 @@ fn reports_an_unreachable_repo() {
     assert_problem(
         &machine.run(&["doctor"]),
         "me/Gone could not be read on GitHub",
-        "check your connection and admin access; if the repo is gone: runnerpad remove me/Gone --local",
+        "check your admin access; if the repo is gone: runnerpad remove me/Gone --local",
     );
+}
+
+#[test]
+fn never_suggests_a_removal_while_github_has_a_problem() {
+    for (status, message, fix) in [
+        (
+            503,
+            "me/App could not be read: GitHub has a problem (status 503)",
+            "try again later",
+        ),
+        (
+            429,
+            "me/App could not be read: GitHub's limit for requests is reached",
+            "wait a few minutes",
+        ),
+    ] {
+        let machine = Machine::new();
+        machine.install("me__App", "mac-app");
+        machine.github(&runners_path("me/App", 1), status, "{}");
+        let outcome = machine.run(&["doctor"]);
+        assert_problem(&outcome, message, fix);
+        assert!(!outcome.stdout.contains("remove"), "{}", outcome.stdout);
+    }
 }
 
 #[test]
@@ -244,7 +267,7 @@ fn tells_a_logged_out_github_cli_from_a_missing_one() {
     assert_problem(
         &outcome,
         "GitHub CLI is not logged in",
-        "install the GitHub CLI",
+        "run: gh auth login",
     );
 }
 

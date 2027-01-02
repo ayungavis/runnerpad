@@ -90,6 +90,18 @@ fn waits_until_github_sees_the_runner_online() {
 }
 
 #[test]
+fn says_why_it_could_not_see_the_runner_online() {
+    for (status, reason) in [(429, "limit"), (503, "GitHub has a problem")] {
+        let machine = machine();
+        machine.github(&runners_path("me/App", 1), status, "{}");
+        let outcome = machine.run(&["up", "me/App", "--timeout", "0"]);
+        assert_eq!(outcome.code, Some(1), "{}", outcome.stdout);
+        assert!(outcome.stderr.contains(reason), "{}", outcome.stderr);
+        assert!(!outcome.stderr.contains("did not come online"));
+    }
+}
+
+#[test]
 fn gives_up_when_the_runner_stays_offline() {
     let machine = machine();
     machine.github_repo("me/App", true, &runner_entry("mac-app", "offline"));

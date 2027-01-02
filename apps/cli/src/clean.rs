@@ -1,9 +1,7 @@
-use std::io::{self, Write};
-
 use runner::{GitHub, GitHubStatus, InstalledRunner, RepoName, ServiceState, inspect};
 use runner_adapters::{RunnerHome, SystemServices, WorkFolder};
 
-use crate::{error::CliError, list::human_size, service};
+use crate::{error::CliError, list::human_size, output, service};
 
 enum Outcome {
     Freed(u64),
@@ -41,15 +39,15 @@ pub fn run(
             Ok(Outcome::Skipped(reason)) => format!("skipped: {reason}"),
             Err(error) => {
                 failures += 1;
-                writeln!(io::stderr().lock(), "warning: {title}: {error}")?;
+                output::warning(format_args!("{title}: {}", output::with_causes(&error)))?;
                 continue;
             }
         };
-        writeln!(io::stdout().lock(), "{title:<40} {result}")?;
+        output::result(format_args!("{title:<40} {result}"))?;
     }
     if runners.len() > 1 {
         let total = human_size(total);
-        writeln!(io::stdout().lock(), "{freed_in_total} {total} in total")?;
+        output::result(format_args!("{freed_in_total} {total} in total"))?;
     }
     if failures == 0 {
         Ok(())

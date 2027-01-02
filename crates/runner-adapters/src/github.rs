@@ -1,6 +1,8 @@
 use std::{
     io::{self, Read},
-    time::Duration,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use runner::{GitHub, GitHubError, Platform, RegisteredRunner, RepoName};
@@ -14,6 +16,9 @@ use ureq::{
 
 const PAGE_SIZE: usize = 100;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(crate) const RETRY_DELAYS: [Duration; 2] =
+    [Duration::from_millis(500), Duration::from_millis(1500)];
+const SLOW_FAILURE: Duration = Duration::from_secs(10);
 
 use crate::AppError;
 
@@ -26,6 +31,7 @@ pub struct GitHubApi {
     agent: Agent,
     url: String,
     token: SecretString,
+    has_given_up: AtomicBool,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +98,7 @@ impl GitHubApi {
             agent,
             url: url.trim_end_matches('/').to_owned(),
             token,
+            has_given_up: AtomicBool::new(false),
         })
     }
 
@@ -109,7 +116,7 @@ impl GitHubApi {
             .assets
             .into_iter()
             .find(|asset| asset.name == file)
-            .ok_or_else(|| GitHubError::Unavailable(format!("no {file} in the release")))?;
+            .ok_or_else(|| GitHubError::Unexpected(format!("no {file} in the release")))?;
         let digest = asset
             .digest
             .ok_or_else(|| AppError::NoChecksum(file.clone()))?;
@@ -146,21 +153,46 @@ impl GitHubApi {
 
     fn runner_token(&self, repo: &RepoName, kind: &str) -> Result<SecretString, GitHubError> {
         let path = format!("/repos/{repo}/actions/runners/{kind}");
-        let response = self
-            .authorized(self.agent.post(format!("{}{path}", self.url)))
-            .send_empty();
-        read_json(response).map(|registration: Registration| registration.token)
+        self.ask(|| {
+            self.authorized(self.agent.post(format!("{}{path}", self.url)))
+                .send_empty()
+        })
+        .map(|registration: Registration| registration.token)
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, GitHubError> {
-        read_json(
+        self.ask(|| {
             self.authorized(self.agent.get(format!("{}{path}", self.url)))
-                .call(),
-        )
+                .call()
+        })
+    }
+
+    fn ask<T: DeserializeOwned>(
+        &self,
+        send: impl Fn() -> Result<Response<Body>, ureq::Error>,
+    ) -> Result<T, GitHubError> {
+        let mut delays = RETRY_DELAYS.iter();
+        loop {
+            let started = Instant::now();
+            let answer = read_json(send());
+            if !matches!(&answer, Err(error) if error.is_temporary()) {
+                return answer;
+            }
+            let can_retry =
+                !self.has_given_up.load(Ordering::Relaxed) && started.elapsed() < SLOW_FAILURE;
+            let Some(delay) = delays.next().filter(|_| can_retry) else {
+                self.has_given_up.store(true, Ordering::Relaxed);
+                return answer;
+            };
+            thread::sleep(*delay);
+        }
     }
 
     fn authorized<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
         request
+            .config()
+            .http_status_as_error(false)
+            .build()
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header(
@@ -173,13 +205,48 @@ impl GitHubApi {
 fn read_json<T: DeserializeOwned>(
     response: Result<Response<Body>, ureq::Error>,
 ) -> Result<T, GitHubError> {
-    response
-        .and_then(|mut response| response.body_mut().read_json())
-        .map_err(|error| match error {
-            ureq::Error::StatusCode(401) => GitHubError::Unauthorized,
-            ureq::Error::StatusCode(403 | 404) => GitHubError::NoAccess,
-            other => GitHubError::Unavailable(other.to_string()),
-        })
+    let mut response = response.map_err(|error| GitHubError::Unreachable(error.to_string()))?;
+    let status = response.status().as_u16();
+    if (200..300).contains(&status) {
+        return response
+            .body_mut()
+            .read_json()
+            .map_err(|error| match error {
+                ureq::Error::Json(error) => GitHubError::Unexpected(error.to_string()),
+                error => GitHubError::Unreachable(error.to_string()),
+            });
+    }
+    Err(match status {
+        401 => GitHubError::Unauthorized,
+        403 | 429 if is_rate_limited(&mut response) => GitHubError::RateLimited {
+            minutes: minutes_to_wait(&response),
+        },
+        403 | 404 => GitHubError::NoAccess,
+        500..600 => GitHubError::Unavailable(status),
+        _ => GitHubError::Unexpected(format!("status {status}")),
+    })
+}
+
+fn is_rate_limited(response: &mut Response<Body>) -> bool {
+    response.status() == 429
+        || response.headers().contains_key("retry-after")
+        || header(response, "x-ratelimit-remaining") == Some(0)
+        || response
+            .body_mut()
+            .read_to_string()
+            .is_ok_and(|body| body.contains("rate limit"))
+}
+
+fn minutes_to_wait(response: &Response<Body>) -> Option<u64> {
+    let seconds = header(response, "retry-after").or_else(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        header(response, "x-ratelimit-reset")?.checked_sub(now.as_secs())
+    })?;
+    Some(seconds.div_ceil(60)).filter(|minutes| (1..=60).contains(minutes))
+}
+
+fn header(response: &Response<Body>, name: &str) -> Option<u64> {
+    response.headers().get(name)?.to_str().ok()?.parse().ok()
 }
 
 fn is_secure(url: &str) -> bool {

@@ -1,10 +1,8 @@
-use std::io::{self, Write};
-
 use runner::{GitHub, GitHubStatus, OncePerRepo, RunnerReport, ServiceState, inspect};
 use runner_adapters::{RunnerHome, SystemServices, folder_size};
 use serde::Serialize;
 
-use crate::error::CliError;
+use crate::{error::CliError, output};
 
 #[derive(Serialize)]
 struct Row {
@@ -26,13 +24,11 @@ pub fn run(home: &RunnerHome, github: &impl GitHub, json: bool) -> Result<(), Cl
     for runner in home.installed()? {
         rows.push(row(inspect(runner, &github, &SystemServices))?);
     }
-    let mut stdout = io::stdout().lock();
     if json {
-        serde_json::to_writer(&mut stdout, &rows).map_err(io::Error::from)?;
-        writeln!(stdout)?;
+        output::json(&rows)?;
     } else {
         for row in rows {
-            writeln!(stdout, "{}", text(&row))?;
+            output::result(text(&row))?;
         }
     }
     Ok(())
@@ -47,19 +43,17 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-fn row(report: RunnerReport) -> io::Result<Row> {
+fn row(report: RunnerReport) -> std::io::Result<Row> {
     let title = report.runner.title();
-    let mut stderr = io::stderr().lock();
     if let Some(error) = &report.error {
-        writeln!(stderr, "warning: {title}: {error}")?;
+        output::warning(format_args!("{title}: {error}"))?;
     }
     let size_bytes = match folder_size(&report.runner.folder) {
         Ok(size) => Some(size),
         Err(error) => {
-            writeln!(
-                stderr,
-                "warning: {title}: could not measure its folder: {error}"
-            )?;
+            output::warning(format_args!(
+                "{title}: could not measure its folder: {error}"
+            ))?;
             None
         }
     };

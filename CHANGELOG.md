@@ -2,6 +2,23 @@
 
 Notable changes to `runnerpad`. To update, run the install command from the [README](README.md) again, then `runnerpad doctor`.
 
+## Unreleased
+
+### Added
+
+- With `--json`, a failed command prints the error's code, message and fix, and the commands that apply it. `ask_user_first` marks fixes that delete something, need `sudo` or a login, or accept a risk. The problems in `doctor --json` have the same fields.
+
+### Changed
+
+- Errors name the real cause. Reaching GitHub's request limit, being offline and a problem at GitHub each have their own message and fix, and are no longer mistaken for missing admin access.
+- Requests and downloads that fail for a moment are tried again.
+- Error messages are shorter.
+
+### Fixed
+
+- `remove` no longer suggests `--local` when GitHub is only unavailable for a moment. That would leave the runner behind on GitHub.
+- `runnerpad list | head` no longer ends with a "Broken pipe" error, and a closed pipe no longer stops `remove --all` halfway.
+
 ## 1.0.0 (2027-01-02)
 
 The first stable version. Commands, options, exit codes and JSON output now stay compatible in every `1.x` update, and runners you already have keep working. The README lists the details.

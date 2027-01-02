@@ -28,6 +28,7 @@ type Responses = Arc<Mutex<HashMap<String, Vec<Response>>>>;
 #[derive(Clone)]
 struct Response {
     status: u16,
+    headers: String,
     body: Vec<u8>,
     missing_bytes: usize,
 }
@@ -144,13 +145,34 @@ impl Machine {
         );
     }
 
-    pub fn github_then(&self, path: &str, status: u16, body: &str) {
+    pub fn github_with_headers(
+        &self,
+        path: &str,
+        status: u16,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) {
+        let headers: Vec<_> = headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .collect();
+        let response = Response {
+            headers: headers.concat(),
+            ..Response::new(status, body.as_bytes())
+        };
+        self.responses
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), vec![response]);
+    }
+
+    pub fn github_then(&self, path: &str, status: u16, body: impl AsRef<[u8]>) {
         self.responses
             .lock()
             .unwrap()
             .get_mut(path)
             .unwrap()
-            .push(Response::new(status, body.as_bytes()));
+            .push(Response::new(status, body.as_ref()));
     }
 
     pub fn download(&self, path: &str, body: &[u8], missing_bytes: usize) -> String {
@@ -271,6 +293,7 @@ impl Response {
     fn new(status: u16, body: &[u8]) -> Self {
         Self {
             status,
+            headers: String::new(),
             body: body.to_owned(),
             missing_bytes: 0,
         }
@@ -314,9 +337,10 @@ fn respond(mut stream: &TcpStream, responses: &Responses, requested: &Mutex<Vec<
         String::new()
     };
     let mut message = format!(
-        "HTTP/1.1 {} Status\r\n{location}Content-Type: application/json\r\n\
+        "HTTP/1.1 {} Status\r\n{location}{}Content-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         response.status,
+        response.headers,
         response.body.len() + response.missing_bytes
     )
     .into_bytes();

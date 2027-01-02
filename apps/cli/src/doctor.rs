@@ -1,7 +1,5 @@
-use std::io::{self, Write};
-
 use runner::{
-    Check, GitHub, Level, OncePerRepo, Platform, check_libraries, check_restart, check_runner,
+    Check, Fix, GitHub, Level, OncePerRepo, Platform, check_libraries, check_restart, check_runner,
     check_sleep, check_space, check_visibility, check_windows_sleep, inspect,
 };
 use runner_adapters::{
@@ -10,7 +8,10 @@ use runner_adapters::{
 };
 use serde::Serialize;
 
-use crate::error::{CliError, LOGIN_HELP, ROOT_HELP, SYSTEMD_HELP};
+use crate::{
+    error::{CliError, ROOT_HELP, SYSTEMD_HELP, login_fix},
+    output,
+};
 
 #[derive(Serialize)]
 struct Diagnosis {
@@ -38,7 +39,9 @@ pub fn run(
             checks.push(Check::ok("GitHub login found"));
             checks.extend(check_runners(home, &github)?);
         }
-        Err(CliError::Login(error)) => checks.push(Check::fail(error.to_string(), LOGIN_HELP)),
+        Err(CliError::Login(error)) => {
+            checks.push(Check::fail(error.to_string(), login_fix(&error)));
+        }
         Err(error) => return Err(error),
     }
     let problems = checks
@@ -92,7 +95,7 @@ fn check_linux(home: &RunnerHome) -> Result<Vec<Check>, CliError> {
     if !is_lingering() && !home.installed()?.is_empty() {
         checks.push(Check::warn(
             "runners stop when you log out",
-            linger_command(),
+            Fix::run(linger_command()).after_asking(),
         ));
     }
     Ok(checks)
@@ -133,11 +136,9 @@ fn check_runners(home: &RunnerHome, github: &impl GitHub) -> Result<Vec<Check>, 
     Ok(checks)
 }
 
-fn print(checks: Vec<Check>, ok: bool, json: bool) -> io::Result<()> {
-    let mut stdout = io::stdout().lock();
+fn print(checks: Vec<Check>, ok: bool, json: bool) -> std::io::Result<()> {
     if json {
-        serde_json::to_writer(&mut stdout, &Diagnosis { ok, checks })?;
-        return writeln!(stdout);
+        return output::json(&Diagnosis { ok, checks });
     }
     for check in checks {
         let level = match check.level {
@@ -145,9 +146,9 @@ fn print(checks: Vec<Check>, ok: bool, json: bool) -> io::Result<()> {
             Level::Warn => "warn",
             Level::Fail => "FAIL",
         };
-        writeln!(stdout, "{level:<5} {}", check.message)?;
+        output::result(format_args!("{level:<5} {}", check.message))?;
         if let Some(fix) = check.fix {
-            writeln!(stdout, "      fix: {fix}")?;
+            output::result(format_args!("      fix: {fix}"))?;
         }
     }
     Ok(())

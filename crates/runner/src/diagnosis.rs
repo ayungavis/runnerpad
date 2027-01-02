@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::{GitHubError, GitHubStatus, RepoName, RunnerReport, ServiceState};
+use crate::{Fix, GitHubError, GitHubStatus, RepoName, RunnerReport, ServiceState};
 
 const LOW_SPACE_BYTES: u64 = 10_000_000_000;
 
@@ -19,6 +19,8 @@ pub struct Check {
     pub level: Level,
     pub message: String,
     pub fix: Option<String>,
+    pub commands: Vec<String>,
+    pub ask_user_first: bool,
 }
 
 impl Check {
@@ -28,24 +30,28 @@ impl Check {
             level: Level::Ok,
             message: message.into(),
             fix: None,
+            commands: Vec::new(),
+            ask_user_first: false,
         }
     }
 
     #[must_use]
-    pub fn warn(message: impl Into<String>, fix: impl Into<String>) -> Self {
-        Self {
-            level: Level::Warn,
-            message: message.into(),
-            fix: Some(fix.into()),
-        }
+    pub fn warn(message: impl Into<String>, fix: impl Into<Fix>) -> Self {
+        Self::problem(Level::Warn, message.into(), fix.into())
     }
 
     #[must_use]
-    pub fn fail(message: impl Into<String>, fix: impl Into<String>) -> Self {
+    pub fn fail(message: impl Into<String>, fix: impl Into<Fix>) -> Self {
+        Self::problem(Level::Fail, message.into(), fix.into())
+    }
+
+    fn problem(level: Level, message: String, fix: Fix) -> Self {
         Self {
-            level: Level::Fail,
-            message: message.into(),
-            fix: Some(fix.into()),
+            level,
+            message,
+            fix: Some(fix.text),
+            commands: fix.commands,
+            ask_user_first: fix.ask_user_first,
         }
     }
 }
@@ -58,7 +64,7 @@ pub fn check_space(available_bytes: u64) -> Check {
     } else {
         Check::warn(
             format!("only {space}"),
-            "free up space; see each runner's size with: runnerpad list",
+            Fix::text("free up space; see each runner's size with: runnerpad list").after_asking(),
         )
     }
 }
@@ -77,12 +83,22 @@ pub fn check_libraries(installed: &str, library_script: &Path) -> Check {
     } else {
         Check::fail(
             "GitHub's runner app needs system libraries that are missing",
-            format!(
-                "runnerpad update, then: sudo '{}'",
-                library_script.display()
-            ),
+            install_libraries(library_script),
         )
     }
+}
+
+fn install_libraries(library_script: &Path) -> Fix {
+    let install = format!("sudo '{}'", library_script.display());
+    Fix::text(format!("runnerpad update, then: {install}"))
+        .with_commands(["runnerpad update".to_owned(), install])
+        .after_asking()
+}
+
+fn keep_awake(command: &str) -> Fix {
+    Fix::text(format!("to keep it awake while plugged in: {command}"))
+        .with_commands([command.to_owned()])
+        .after_asking()
 }
 
 #[must_use]
@@ -97,7 +113,7 @@ pub fn check_sleep(power_settings: &str) -> Option<Check> {
     sleeps.then(|| {
         Check::warn(
             "this Mac sleeps when idle, so its runners go offline",
-            "to keep it awake while plugged in: sudo pmset -c sleep 0",
+            keep_awake("sudo pmset -c sleep 0"),
         )
     })
 }
@@ -115,7 +131,7 @@ pub fn check_windows_sleep(power_settings: &str) -> Option<Check> {
     (plugged_in != 0).then(|| {
         Check::warn(
             "this PC sleeps when idle, so its runners go offline",
-            "to keep it awake while plugged in: powercfg /change standby-timeout-ac 0",
+            keep_awake("powercfg /change standby-timeout-ac 0"),
         )
     })
 }
@@ -127,7 +143,7 @@ pub fn check_visibility(repo: &RepoName, is_private: bool) -> Option<Check> {
             format!(
                 "{repo} is public, so a stranger's pull request could run code on this machine"
             ),
-            format!("make {repo} private, or remove its runners"),
+            Fix::text(format!("make {repo} private, or remove its runners")).after_asking(),
         )
     })
 }
@@ -138,20 +154,28 @@ pub fn check_runner(report: &RunnerReport) -> Check {
     let arguments = report.runner.arguments();
     match (report.status, report.service, &report.error) {
         (GitHubStatus::Online, ..) => Check::ok(format!("{runner} is online")),
-        (_, _, Some(GitHubError::Unauthorized)) => Check::fail(
+        (_, _, Some(error @ GitHubError::Unauthorized)) => Check::fail(
             format!("GitHub rejected the login while reading {runner}"),
-            "gh auth login, or replace GH_TOKEN if it is set",
+            error.fix(),
         ),
         (GitHubStatus::NotRegistered | GitHubStatus::NotConfigured, ..) => Check::fail(
             format!("{runner} is not registered on GitHub"),
             report.runner.register_again(),
         ),
-        (GitHubStatus::Unknown, ..) => Check::fail(
-            format!("{runner} could not be read on GitHub"),
-            format!(
-                "check your connection and admin access; if the repo is gone: runnerpad remove {arguments} --local"
-            ),
-        ),
+        (_, _, Some(error)) if *error != GitHubError::NoAccess => {
+            Check::fail(format!("{runner} could not be read: {error}"), error.fix())
+        }
+        (GitHubStatus::Unknown, ..) => {
+            let remove = format!("runnerpad remove {arguments} --local");
+            Check::fail(
+                format!("{runner} could not be read on GitHub"),
+                Fix::text(format!(
+                    "check your admin access; if the repo is gone: {remove}"
+                ))
+                .with_commands([remove])
+                .after_asking(),
+            )
+        }
         (GitHubStatus::Offline, ServiceState::Running, _) => Check::fail(
             format!("{runner} is running but GitHub sees it offline"),
             format!(
@@ -165,7 +189,7 @@ pub fn check_runner(report: &RunnerReport) -> Check {
                 "{runner} is offline and its service is {}",
                 service.as_str()
             ),
-            format!("runnerpad start {arguments}"),
+            Fix::run(format!("runnerpad start {arguments}")),
         ),
     }
 }
@@ -180,7 +204,7 @@ pub fn check_restart(report: &RunnerReport, never_restarts: bool) -> Option<Chec
                 "{} does not restart by itself when it shuts down",
                 report.runner.title()
             ),
-            format!("runnerpad up {}", report.runner.repo),
+            Fix::run(format!("runnerpad up {}", report.runner.repo)),
         )
     })
 }

@@ -55,6 +55,24 @@ fn shape(value: &Value) -> Value {
     }
 }
 
+fn assert_keeps(actual: &Value, promised: &Value) {
+    match (actual, promised) {
+        (Value::Object(actual), Value::Object(promised)) => {
+            for (name, field) in promised {
+                assert!(actual.contains_key(name), "lost {name}");
+                assert_keeps(&actual[name], field);
+            }
+        }
+        (Value::Array(actual), Value::Array(promised)) => {
+            assert_eq!(actual.len(), promised.len());
+            for (actual, promised) in actual.iter().zip(promised) {
+                assert_keeps(actual, promised);
+            }
+        }
+        _ => assert_eq!(actual, promised),
+    }
+}
+
 fn machine() -> Machine {
     let machine = Machine::new();
     machine.install("me__App", "mac-app");
@@ -86,9 +104,9 @@ fn keeps_every_command_and_option() {
 
 #[test]
 fn keeps_the_fields_of_list() {
-    assert_eq!(
-        shape(&json_of(&machine(), &["list", "--json"])),
-        json!([{
+    assert_keeps(
+        &shape(&json_of(&machine(), &["list", "--json"])),
+        &json!([{
             "repo": "string",
             "instance": "number",
             "name": "string",
@@ -97,18 +115,18 @@ fn keeps_the_fields_of_list() {
             "service": "string",
             "labels": ["string"],
             "size_bytes": "number",
-        }])
+        }]),
     );
 }
 
 #[test]
 fn keeps_the_fields_of_doctor() {
-    assert_eq!(
-        shape(&json_of(&machine(), &["doctor", "--json"])),
-        json!({
+    assert_keeps(
+        &shape(&json_of(&machine(), &["doctor", "--json"])),
+        &json!({
             "ok": "bool",
             "checks": [{"level": "string", "message": "string", "fix": "null"}],
-        })
+        }),
     );
 }
 

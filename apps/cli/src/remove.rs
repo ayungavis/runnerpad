@@ -1,10 +1,9 @@
-use std::io::{self, Write};
-
 use runner::{GitHubError, GitHubStatus, InstalledRunner, OncePerRepo, RepoName, inspect};
 use runner_adapters::{GitHubApi, RunnerHome, SystemServices};
 
 use crate::{
     error::CliError,
+    output,
     service::{self, find_all, find_one},
 };
 
@@ -46,9 +45,8 @@ pub fn run(
 pub fn run_local(home: &RunnerHome, repo: &RepoName, choice: Choice) -> Result<(), CliError> {
     let _lock = home.lock()?;
     let runners = choose(home, repo, choice)?;
-    writeln!(
-        io::stderr().lock(),
-        "GitHub may still list this runner, and any job it is running will be cut off"
+    output::message(
+        "GitHub may still list this runner, and any job it is running will be cut off",
     )?;
     uninstall(&runners)?;
     for runner in &runners {
@@ -95,6 +93,9 @@ fn registered_and_idle(
 }
 
 fn refused(runner: &InstalledRunner, choice: Choice, source: GitHubError) -> CliError {
+    if source != GitHubError::NoAccess {
+        return source.into();
+    }
     let arguments = match choice {
         Choice::All => format!("{} --all", runner.repo),
         Choice::Only | Choice::Instance(_) => runner.arguments(),
@@ -118,10 +119,6 @@ fn uninstall(runners: &[InstalledRunner]) -> Result<(), CliError> {
 
 fn delete(home: &RunnerHome, runner: &InstalledRunner) -> Result<(), CliError> {
     home.delete(runner)?;
-    writeln!(
-        io::stdout().lock(),
-        "Removed the runner for {}",
-        runner.title()
-    )?;
+    output::result(format_args!("Removed the runner for {}", runner.title()))?;
     Ok(())
 }

@@ -120,6 +120,19 @@ fn refuses_a_release_without_a_checksum() {
 }
 
 #[test]
+fn repeats_a_download_that_breaks_off() {
+    let machine = Machine::new();
+    let app = runner_app();
+    let url = machine.download(DOWNLOAD, &app[..app.len() / 2], app.len() / 2);
+    machine.github_then(DOWNLOAD, 503, "");
+    machine.github_then(DOWNLOAD, 200, &app);
+    publish(&machine, "2.339.1", &url, Some(&digest(&app)));
+    let outcome = machine.run(&["update"]);
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert!(current_app(&machine).join(script_name("config")).is_file());
+}
+
+#[test]
 fn recovers_from_an_interrupted_download() {
     let machine = Machine::new();
     let app = runner_app();

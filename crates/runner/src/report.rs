@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::RepoName;
+use crate::{Fix, RepoName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,16 +79,16 @@ impl InstalledRunner {
     }
 
     #[must_use]
-    pub fn register_again(&self) -> String {
+    pub fn register_again(&self) -> Fix {
         let count = match self.runners_of_repo {
             1 => String::new(),
             runners => format!(" --count {runners}"),
         };
-        format!(
-            "runnerpad remove {} --local (this deletes its checkouts), then: runnerpad up {}{count}",
-            self.arguments(),
-            self.repo
-        )
+        let remove = format!("runnerpad remove {} --local", self.arguments());
+        let up = format!("runnerpad up {}{count}", self.repo);
+        Fix::text(format!("{remove} (this deletes its checkouts), then: {up}"))
+            .with_commands([remove, up])
+            .after_asking()
     }
 }
 
@@ -114,8 +114,55 @@ pub enum GitHubError {
     Unauthorized,
     #[error("the repo was not found, or you lack admin access")]
     NoAccess,
-    #[error("GitHub request failed: {0}")]
-    Unavailable(String),
+    #[error("GitHub's limit for requests is reached")]
+    RateLimited { minutes: Option<u64> },
+    #[error("could not reach GitHub: {0}")]
+    Unreachable(String),
+    #[error("GitHub has a problem (status {0})")]
+    Unavailable(u16),
+    #[error("GitHub gave an unexpected answer: {0}")]
+    Unexpected(String),
+}
+
+impl GitHubError {
+    #[must_use]
+    pub fn is_temporary(&self) -> bool {
+        matches!(self, Self::Unreachable(_) | Self::Unavailable(_))
+    }
+
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unauthorized => "login_rejected",
+            Self::NoAccess => "no_access",
+            Self::RateLimited { .. } => "rate_limited",
+            Self::Unreachable(_) => "github_unreachable",
+            Self::Unavailable(_) => "github_unavailable",
+            Self::Unexpected(_) => "github_error",
+        }
+    }
+
+    #[must_use]
+    pub fn fix(&self) -> Fix {
+        match self {
+            Self::Unauthorized => Fix::text("gh auth login, or replace GH_TOKEN if it is set")
+                .with_commands(["gh auth login".to_owned()])
+                .after_asking(),
+            Self::NoAccess => {
+                "check the repo's name, and that your GitHub login has admin access to it".into()
+            }
+            Self::RateLimited { minutes: Some(1) } => "wait 1 minute, then try again".into(),
+            Self::RateLimited {
+                minutes: Some(minutes),
+            } => format!("wait {minutes} minutes, then try again").into(),
+            Self::RateLimited { minutes: None } => "wait a few minutes, then try again".into(),
+            Self::Unreachable(_) => "check your internet connection, then try again".into(),
+            Self::Unavailable(_) => {
+                "try again later; see https://www.githubstatus.com for known problems".into()
+            }
+            Self::Unexpected(_) => "try again, or update runnerpad".into(),
+        }
+    }
 }
 
 pub trait GitHub {

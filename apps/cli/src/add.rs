@@ -1,10 +1,8 @@
-use std::io::{self, Write};
-
 use runner::{GitHub, Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome};
 use secrecy::SecretString;
 
-use crate::{error::CliError, update};
+use crate::{error::CliError, output, update};
 
 pub fn run(
     home: &RunnerHome,
@@ -18,13 +16,10 @@ pub fn run(
     check_visibility(github, repo, allow_public)?;
     let token = prepare(home, github, platform, repo)?;
     home.register(repo, 1, &token)?;
-    let mut stdout = io::stdout().lock();
-    writeln!(
-        stdout,
-        "Registered. In {repo}'s workflow use:  runs-on: [{}]",
+    output::result(format_args!(
+        "Registered. In {repo}'s workflow use:  runs-on: [{}]\nThen start it:  runnerpad start {repo}",
         runs_on(platform, repo).join(", ")
-    )?;
-    writeln!(stdout, "Then start it:  runnerpad start {repo}")?;
+    ))?;
     Ok(())
 }
 

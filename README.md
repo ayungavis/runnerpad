@@ -112,6 +112,20 @@ Show me the workflow change before editing. Never use --allow-public,
 
 For scripts, `up`, `list` and `doctor` accept `--json`. No command asks questions. Results go to stdout and messages to stderr. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
 
+With `--json`, a failed command prints the problem and its fix:
+
+```json
+{"error": {
+  "code": "login_rejected",
+  "message": "GitHub rejected the login",
+  "fix": "gh auth login, or replace GH_TOKEN if it is set",
+  "commands": ["gh auth login"],
+  "ask_user_first": true
+}}
+```
+
+Run `commands` in order. If `ask_user_first` is true, ask the user before you apply the fix: it needs a login or `sudo`, deletes something, or accepts a risk. The problems that `doctor --json` lists have the same fields.
+
 ## Commands
 
 | Command | What it does |
@@ -183,6 +197,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | `this session cannot reach systemd` | Log in as that user over SSH instead of using `su` or `sudo -u` |
 | Fedora 45, or another system with OpenSSL 4 | GitHub's runner app doesn't work there yet. Use an older version |
 | `you lack admin access` | Check that your GitHub login has admin access to the repo |
+| `GitHub's limit for requests is reached` | Wait as long as the message says. Other programs that use the same login count too |
 | The repo was deleted, or you lost access | Run `runnerpad remove OWNER/REPO --local` to clean up only this machine |
 | `list` says `not_registered` | Run `runnerpad remove OWNER/REPO`, which deletes its checkouts, then `runnerpad up OWNER/REPO` |
 | The disk is filling up | Run `runnerpad clean --dry-run` to see what it would free, then `runnerpad clean`. The next jobs are slower, because they download everything again |

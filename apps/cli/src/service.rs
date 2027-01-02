@@ -1,6 +1,6 @@
 use std::{
     convert::Infallible,
-    io::{self, Write},
+    io,
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -9,7 +9,7 @@ use std::{
 use runner::{GitHub, InstalledRunner, RepoName, ServiceState, inspect, service_state};
 use runner_adapters::{RunnerHome, ServiceError, SystemServices, linger_command};
 
-use crate::error::CliError;
+use crate::{error::CliError, output};
 
 const START_SECONDS: u64 = 2;
 const STOP_SECONDS: u64 = 5;
@@ -18,23 +18,18 @@ pub fn start(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Resul
     let _lock = home.lock()?;
     for runner in find_all(home, repo, instance)? {
         start_runner(home, &runner)?;
-        writeln!(
-            io::stdout().lock(),
-            "The runner for {} is running",
-            runner.title()
-        )?;
+        output::result(format_args!("The runner for {} is running", runner.title()))?;
     }
     Ok(keep_after_logout()?)
 }
 
 pub fn keep_after_logout() -> io::Result<()> {
     if !SystemServices.keep_after_logout() {
-        writeln!(
-            io::stderr().lock(),
-            "warning: the runner stops when you log out. To keep it running and start it \
+        output::warning(format_args!(
+            "the runner stops when you log out. To keep it running and start it \
              with the machine, run: {}",
             linger_command()
-        )?;
+        ))?;
     }
     Ok(())
 }
@@ -71,13 +66,12 @@ pub fn update(runner: &InstalledRunner, github: &impl GitHub) -> Result<(), CliE
     if cfg!(target_os = "macos") && state == ServiceState::Running {
         let is_idle = inspect(runner.clone(), github, &SystemServices).busy == Some(false);
         if !is_idle {
-            writeln!(
-                io::stderr().lock(),
-                "warning: {} does not restart by itself yet, because it may be running a job; \
+            output::warning(format_args!(
+                "{} does not restart by itself yet, because it may be running a job; \
                  when it is idle, run: runnerpad up {}",
                 runner.title(),
                 runner.repo
-            )?;
+            ))?;
             return Ok(());
         }
         ensure_stopped(runner)?;
@@ -89,11 +83,7 @@ pub fn stop(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result
     let _lock = home.lock()?;
     for runner in find_all(home, repo, instance)? {
         ensure_stopped(&runner)?;
-        writeln!(
-            io::stdout().lock(),
-            "The runner for {} is stopped",
-            runner.title()
-        )?;
+        output::result(format_args!("The runner for {} is stopped", runner.title()))?;
     }
     Ok(())
 }
@@ -113,12 +103,11 @@ pub fn ensure_stopped(runner: &InstalledRunner) -> Result<(), ServiceError> {
 pub fn status(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
     for runner in find_all(home, repo, instance)? {
         let state = service_state(&runner, &SystemServices);
-        writeln!(
-            io::stdout().lock(),
+        output::result(format_args!(
             "{} service: {}",
             runner.title(),
             state.as_str()
-        )?;
+        ))?;
     }
     Ok(())
 }
