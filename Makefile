@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build package package-linux release test test-install test-rust test-service lint lint-shell lint-rust layers deny fmt fmt-check check clean
+.PHONY: help setup build package package-linux release test test-install test-release test-rust test-service lint lint-shell lint-rust layers deny fmt fmt-check check clean
 
-SCRIPTS := install.sh test/install_test.sh
+SCRIPTS := install.sh scripts/release-notes.sh test/install_test.sh test/release_notes_test.sh
 LINUX_TARGET = $(shell uname -m)-unknown-linux-musl
 
 help: ## List the targets
@@ -34,6 +34,7 @@ package-%:
 release: ## Publish a release from an Apple Silicon Mac: make release VERSION=1.2.3
 	@test "$$(uname -m)" = arm64 || { echo "Run this on an Apple Silicon Mac: CI may not have tested one"; exit 1; }
 	@grep -qx 'version = "$(VERSION)"' Cargo.toml || { echo 'Set version = "$(VERSION)" in Cargo.toml first'; exit 1; }
+	@./scripts/release-notes.sh "$(VERSION)" >/dev/null
 	@test -z "$$(git status --porcelain)" || { echo "Commit your changes first"; exit 1; }
 	@git fetch --quiet origin main
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "Push main first"; exit 1; }
@@ -43,10 +44,13 @@ release: ## Publish a release from an Apple Silicon Mac: make release VERSION=1.
 	git tag "v$(VERSION)"
 	git push origin "v$(VERSION)"
 
-test: test-install test-rust ## Run every test against a fake GitHub
+test: test-install test-release test-rust ## Run every test against a fake GitHub
 
 test-install: ## Test the installer
 	./test/install_test.sh
+
+test-release: ## Test the release notes and check that CHANGELOG.md covers this version
+	./test/release_notes_test.sh
 
 test-rust: ## Test the Rust program
 	cargo test --workspace --locked
