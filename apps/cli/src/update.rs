@@ -1,11 +1,25 @@
 use runner::Platform;
 use runner_adapters::{GitHubApi, RunnerHome};
+use serde::Serialize;
 
 use crate::{error::CliError, output};
 
-pub fn run(home: &RunnerHome, github: &GitHubApi, platform: Platform) -> Result<(), CliError> {
+#[derive(Serialize)]
+struct Updated {
+    version: String,
+}
+
+pub fn run(
+    home: &RunnerHome,
+    github: &GitHubApi,
+    platform: Platform,
+    json: bool,
+) -> Result<(), CliError> {
     let _lock = home.lock()?;
     let version = install(home, github, platform)?;
+    if json {
+        return Ok(output::json(&Updated { version })?);
+    }
     output::result(format_args!(
         "Runner app {version} is ready. New runners use it; existing ones update themselves."
     ))?;

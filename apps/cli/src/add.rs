@@ -1,8 +1,31 @@
-use runner::{GitHub, Platform, RepoName};
+use runner::{GitHub, InstalledRunner, Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome};
 use secrecy::SecretString;
+use serde::Serialize;
 
-use crate::{error::CliError, output, update};
+use crate::{error::CliError, output, service, update};
+
+#[derive(Serialize)]
+struct Registered {
+    repo: String,
+    runs_on: [String; 3],
+    runners: Vec<Named>,
+}
+
+#[derive(Serialize)]
+pub struct Named {
+    instance: u32,
+    name: String,
+}
+
+impl From<&InstalledRunner> for Named {
+    fn from(runner: &InstalledRunner) -> Self {
+        Self {
+            instance: runner.instance,
+            name: runner.agent_name.clone().unwrap_or_default(),
+        }
+    }
+}
 
 pub fn run(
     home: &RunnerHome,
@@ -10,14 +33,22 @@ pub fn run(
     platform: Platform,
     repo: &RepoName,
     allow_public: bool,
+    json: bool,
 ) -> Result<(), CliError> {
     let _lock = home.lock()?;
     home.check_unused(repo, 1)?;
     check_visibility(github, repo, allow_public)?;
     let token = prepare(home, github, platform, repo)?;
     register(home, repo, 1, &token, "")?;
+    if json {
+        return Ok(output::json(&Registered {
+            repo: repo.to_string(),
+            runs_on: runs_on(platform, repo),
+            runners: vec![(&service::find_one(home, repo, Some(1), "")?).into()],
+        })?);
+    }
     output::result(format_args!(
-        "Registered. In {repo}'s workflow use:  runs-on: [{}]\nThen start it:  runnerpad start {repo}",
+        "Registered. In {repo}'s workflow use:\n  runs-on: [{}]\nThen start it with: runnerpad start {repo}",
         runs_on(platform, repo).join(", ")
     ))?;
     Ok(())

@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     error::{CliError, ROOT_HELP, SYSTEMD_HELP, login_fix},
-    output,
+    output::{self, Tone, toned},
 };
 
 #[derive(Serialize)]
@@ -142,11 +142,11 @@ fn print(checks: Vec<Check>, ok: bool, json: bool) -> std::io::Result<()> {
     }
     for check in checks {
         let level = match check.level {
-            Level::Ok => "ok",
-            Level::Warn => "warn",
-            Level::Fail => "FAIL",
+            Level::Ok => toned("ok", Tone::Good) + "   ",
+            Level::Warn => toned("warn", Tone::Caution) + " ",
+            Level::Fail => toned("FAIL", Tone::Bad) + " ",
         };
-        output::result(format_args!("{level:<5} {}", check.message))?;
+        output::result(format_args!("{level} {}", check.message))?;
         if let Some(fix) = check.fix {
             output::result(format_args!("      fix: {fix}"))?;
         }

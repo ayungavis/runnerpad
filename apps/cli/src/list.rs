@@ -2,7 +2,10 @@ use runner::{GitHub, GitHubStatus, OncePerRepo, RunnerReport, ServiceState, insp
 use runner_adapters::{RunnerHome, SystemServices, folder_size};
 use serde::Serialize;
 
-use crate::{error::CliError, output};
+use crate::{
+    error::CliError,
+    output::{self, Tone, toned},
+};
 
 #[derive(Serialize)]
 struct Row {
@@ -25,11 +28,16 @@ pub fn run(home: &RunnerHome, github: &impl GitHub, json: bool) -> Result<(), Cl
         rows.push(row(inspect(runner, &github, &SystemServices))?);
     }
     if json {
-        output::json(&rows)?;
-    } else {
-        for row in rows {
-            output::result(text(&row))?;
-        }
+        return Ok(output::json(&rows)?);
+    }
+    if rows.is_empty() {
+        return Ok(output::message(
+            "No runners yet. Add one from inside a project with: runnerpad up",
+        )?);
+    }
+    output::result(table(&rows))?;
+    if rows.iter().any(|row| row.status != GitHubStatus::Online) {
+        output::message("Some runners need attention. See how to fix them with: runnerpad doctor")?;
     }
     Ok(())
 }
@@ -70,15 +78,72 @@ fn row(report: RunnerReport) -> std::io::Result<Row> {
     })
 }
 
-fn text(row: &Row) -> String {
-    format!(
-        "{:<40} {:<15} service: {:<14} {:>8}  [{}]",
-        row.title,
-        row.status.as_str(),
-        row.service.as_str(),
-        row.size_bytes.map_or_else(|| "?".to_owned(), human_size),
-        row.labels.join(",")
-    )
+fn table(rows: &[Row]) -> String {
+    let cells: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let busy = if row.busy == Some(true) { ", busy" } else { "" };
+            [
+                row.title.clone(),
+                format!("{}{busy}", words(row.status.as_str())),
+                words(row.service.as_str()),
+            ]
+        })
+        .collect();
+    let headings = ["RUNNER", "GITHUB", "SERVICE"];
+    let widths = [0, 1, 2].map(|column| {
+        let cells = cells.iter().map(|row| row[column].chars().count());
+        cells.chain([headings[column].len()]).max().unwrap_or(0)
+    });
+    let pad = |text: &str, column: usize| format!("{text:<width$}", width = widths[column]);
+    let heading = format!(
+        "{}  {}  {}  DISK",
+        pad(headings[0], 0),
+        pad(headings[1], 1),
+        pad(headings[2], 2)
+    );
+    let lines = rows
+        .iter()
+        .zip(&cells)
+        .map(|(row, [title, status, service])| {
+            format!(
+                "{}  {}  {}  {}",
+                pad(title, 0),
+                aligned(status, status_tone(row.status), widths[1]),
+                aligned(service, service_tone(row.service), widths[2]),
+                row.size_bytes.map_or_else(|| "?".to_owned(), human_size)
+            )
+        });
+    [toned(heading, Tone::Heading)]
+        .into_iter()
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn words(state: &str) -> String {
+    state.replace('_', " ")
+}
+
+fn aligned(text: &str, tone: Tone, width: usize) -> String {
+    let padding = " ".repeat(width.saturating_sub(text.chars().count()));
+    format!("{}{padding}", toned(text, tone))
+}
+
+fn status_tone(status: GitHubStatus) -> Tone {
+    match status {
+        GitHubStatus::Online => Tone::Good,
+        GitHubStatus::Unknown => Tone::Caution,
+        _ => Tone::Bad,
+    }
+}
+
+pub fn service_tone(service: ServiceState) -> Tone {
+    match service {
+        ServiceState::Running => Tone::Good,
+        ServiceState::Exited => Tone::Bad,
+        _ => Tone::Caution,
+    }
 }
 
 #[cfg(test)]

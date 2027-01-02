@@ -23,7 +23,13 @@ use runner::{Platform, RepoName};
 use runner_adapters::{GitHubApi, RunnerHome, be_verbose, current_repo, is_root, on_interrupt};
 
 #[derive(Debug, Parser)]
-#[command(name = "runnerpad", version, about)]
+#[command(
+    name = "runnerpad",
+    version,
+    about,
+    after_help = "Start with: runnerpad up, from inside a project\n\
+                  Report a problem: https://github.com/ayungavis/runnerpad/issues"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -46,7 +52,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    #[command(about = "Only register the first runner for a repo")]
+    #[command(
+        about = "Only register the first runner for a repo",
+        after_help = "Examples:\n  runnerpad add octocat/hello-world"
+    )]
     Add {
         #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Repo on GitHub, such as octocat/hello-world")]
         repo: RepoName,
@@ -55,8 +64,13 @@ enum Command {
             help = "Accept that strangers' pull requests could run code on this machine"
         )]
         allow_public: bool,
+        #[arg(long, help = "Print JSON for scripts and agents")]
+        json: bool,
     },
-    #[command(about = "Delete the checkouts and build files of idle runners")]
+    #[command(
+        about = "Delete the checkouts and build files of idle runners",
+        after_help = "Examples:\n  runnerpad clean --dry-run            Only show the sizes\n  runnerpad clean octocat/hello-world  Clean one repo's runners"
+    )]
     Clean {
         #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Clean only this repo's runners instead of all")]
         repo: Option<RepoName>,
@@ -70,18 +84,29 @@ enum Command {
         instance: Option<u32>,
         #[arg(long, help = "Only show how much space it would free")]
         dry_run: bool,
+        #[arg(long, help = "Print JSON for scripts and agents")]
+        json: bool,
     },
-    #[command(about = "Check this machine and every runner, and print how to fix problems")]
+    #[command(
+        about = "Check this machine and every runner, and print how to fix problems",
+        after_help = "Examples:\n  runnerpad doctor\n  runnerpad doctor --json  For scripts and agents"
+    )]
     Doctor {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
     },
-    #[command(about = "Show every runner, its state on GitHub, its service and its disk use")]
+    #[command(
+        about = "Show every runner, its state on GitHub, its service and its disk use",
+        after_help = "Examples:\n  runnerpad list\n  runnerpad list --json  With the labels of each runner"
+    )]
     List {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
     },
-    #[command(about = "Unregister a runner and delete its folder, including its checkouts")]
+    #[command(
+        about = "Unregister a runner and delete its folder, including its checkouts",
+        after_help = "Examples:\n  runnerpad remove octocat/hello-world\n  runnerpad remove octocat/hello-world --instance 2\n  runnerpad remove octocat/hello-world --local  The repo is gone"
+    )]
     Remove {
         #[command(flatten)]
         target: Target,
@@ -96,17 +121,32 @@ enum Command {
             help = "Skip GitHub, for a repo that is gone or that you cannot reach"
         )]
         local: bool,
+        #[arg(long, help = "Print JSON for scripts and agents")]
+        json: bool,
     },
-    #[command(about = "Install the services of a repo's runners if needed, then start them")]
-    Start(Target),
-    #[command(about = "Run one runner in this terminal instead of as a service")]
-    Run(Target),
-    #[command(about = "Show the state of the services of a repo's runners")]
-    Status(Target),
-    #[command(about = "Stop the services of a repo's runners")]
-    Stop(Target),
     #[command(
-        about = "Add a runner if there is none, start the repo's runners and wait until they are online"
+        about = "Install the services of a repo's runners if needed, then start them",
+        after_help = "Examples:\n  runnerpad start octocat/hello-world"
+    )]
+    Start(ServiceTarget),
+    #[command(
+        about = "Run one runner in this terminal instead of as a service",
+        after_help = "Examples:\n  runnerpad run octocat/hello-world  Stop it with Ctrl-C"
+    )]
+    Run(Target),
+    #[command(
+        about = "Show the state of the services of a repo's runners",
+        after_help = "Examples:\n  runnerpad status octocat/hello-world"
+    )]
+    Status(ServiceTarget),
+    #[command(
+        about = "Stop the services of a repo's runners",
+        after_help = "Examples:\n  runnerpad stop octocat/hello-world\n  runnerpad stop octocat/hello-world --instance 2"
+    )]
+    Stop(ServiceTarget),
+    #[command(
+        about = "Add a runner if there is none, start the repo's runners and wait until they are online",
+        after_help = "Examples:\n  runnerpad up                                Use the current folder's repo\n  runnerpad up octocat/hello-world --count 2  Run two jobs at once"
     )]
     Up {
         #[arg(value_name = "OWNER/REPO", value_parser = RepoName::parse, help = "Repo on GitHub; defaults to the current folder's repo")]
@@ -133,8 +173,14 @@ enum Command {
         #[arg(long, help = "Print JSON for scripts and agents")]
         json: bool,
     },
-    #[command(about = "Download the newest runner app for future runners")]
-    Update,
+    #[command(
+        about = "Download the newest runner app for future runners",
+        after_help = "Examples:\n  runnerpad update"
+    )]
+    Update {
+        #[arg(long, help = "Print JSON for scripts and agents")]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -148,6 +194,14 @@ struct Target {
         help = "Choose one runner of a repo that has several"
     )]
     instance: Option<u32>,
+}
+
+#[derive(Debug, Args)]
+struct ServiceTarget {
+    #[command(flatten)]
+    target: Target,
+    #[arg(long, help = "Print JSON for scripts and agents")]
+    json: bool,
 }
 
 fn main() -> ExitCode {
@@ -195,23 +249,42 @@ impl Command {
     }
 
     fn wants_json(&self) -> bool {
-        matches!(
-            self,
-            Self::Doctor { json: true } | Self::List { json: true } | Self::Up { json: true, .. }
-        )
+        match self {
+            Self::Add { json, .. }
+            | Self::Clean { json, .. }
+            | Self::Doctor { json }
+            | Self::List { json }
+            | Self::Remove { json, .. }
+            | Self::Up { json, .. }
+            | Self::Update { json } => *json,
+            Self::Start(target) | Self::Status(target) | Self::Stop(target) => target.json,
+            Self::Run(_) => false,
+        }
     }
 }
 
 fn run(cli: &Cli) -> Result<ExitCode, CliError> {
     match &cli.command {
-        Command::Add { repo, allow_public } => {
+        Command::Add {
+            repo,
+            allow_public,
+            json,
+        } => {
             let platform = platform()?;
-            add::run(&runner_home()?, &github()?, platform, repo, *allow_public)?;
+            add::run(
+                &runner_home()?,
+                &github()?,
+                platform,
+                repo,
+                *allow_public,
+                *json,
+            )?;
         }
         Command::Clean {
             repo,
             instance,
             dry_run,
+            json,
         } => {
             platform()?;
             clean::run(
@@ -220,11 +293,17 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
                 repo.as_ref(),
                 *instance,
                 *dry_run,
+                *json,
             )?;
         }
         Command::Doctor { json } => doctor::run(&runner_home()?, github(), &platform(), *json)?,
         Command::List { json } => list::run(&runner_home()?, &github()?, *json)?,
-        Command::Remove { target, all, local } => {
+        Command::Remove {
+            target,
+            all,
+            local,
+            json,
+        } => {
             platform()?;
             let choice = match target.instance {
                 _ if *all => Choice::All,
@@ -232,26 +311,26 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
                 None => Choice::Only,
             };
             if *local {
-                remove::run_local(&runner_home()?, &target.repo, choice)?;
+                remove::run_local(&runner_home()?, &target.repo, choice, *json)?;
             } else {
-                remove::run(&runner_home()?, &github()?, &target.repo, choice)?;
+                remove::run(&runner_home()?, &github()?, &target.repo, choice, *json)?;
             }
         }
-        Command::Start(target) => {
+        Command::Start(ServiceTarget { target, json }) => {
             platform()?;
-            service::start(&runner_home()?, &target.repo, target.instance)?;
+            service::start(&runner_home()?, &target.repo, target.instance, *json)?;
         }
         Command::Run(target) => {
             platform()?;
             match service::run(&runner_home()?, &target.repo, target.instance)? {}
         }
-        Command::Status(target) => {
+        Command::Status(ServiceTarget { target, json }) => {
             platform()?;
-            service::status(&runner_home()?, &target.repo, target.instance)?;
+            service::status(&runner_home()?, &target.repo, target.instance, *json)?;
         }
-        Command::Stop(target) => {
+        Command::Stop(ServiceTarget { target, json }) => {
             platform()?;
-            service::stop(&runner_home()?, &target.repo, target.instance)?;
+            service::stop(&runner_home()?, &target.repo, target.instance, *json)?;
         }
         Command::Up {
             repo,
@@ -270,9 +349,9 @@ fn run(cli: &Cli) -> Result<ExitCode, CliError> {
             let repo = repo.clone().or_else(current_repo).ok_or(CliError::NoRepo)?;
             up::run(&runner_home()?, &github()?, platform, &repo, options)?;
         }
-        Command::Update => {
+        Command::Update { json } => {
             let platform = platform()?;
-            update::run(&runner_home()?, &github()?, platform)?;
+            update::run(&runner_home()?, &github()?, platform, *json)?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -315,4 +394,26 @@ fn github() -> Result<GitHubApi, CliError> {
     let url = env::var("GITHUB_API_URL").unwrap_or_else(|_| "https://api.github.com".to_owned());
     let token = runner_adapters::github_token()?;
     Ok(GitHubApi::new(&url, token)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn every_example_in_the_help_is_valid() {
+        let mut examples = 0;
+        for command in Cli::command().get_subcommands() {
+            let help = command.get_after_help().unwrap().to_string();
+            for line in help.lines().skip(1) {
+                let example = line.trim_start().split("  ").next().unwrap();
+                let parsed = Cli::try_parse_from(example.split(' '));
+                assert!(parsed.is_ok(), "{example}: {:?}", parsed.err());
+                examples += 1;
+            }
+        }
+        assert!(examples >= 11);
+    }
 }

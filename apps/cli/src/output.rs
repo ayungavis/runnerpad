@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use anstyle::{AnsiColor, Style};
 use runner::Fix;
 use runner_adapters::is_verbose;
 use serde::Serialize;
@@ -29,12 +30,30 @@ struct Problem<'a> {
     output: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Good,
+    Caution,
+    Bad,
+    Heading,
+}
+
+pub fn toned(text: impl Display, tone: Tone) -> String {
+    let style = match tone {
+        Tone::Good => AnsiColor::Green.on_default(),
+        Tone::Caution => AnsiColor::Yellow.on_default(),
+        Tone::Bad => AnsiColor::Red.on_default(),
+        Tone::Heading => Style::new().bold(),
+    };
+    format!("{style}{text}{style:#}")
+}
+
 pub fn be_quiet() {
     IS_QUIET.store(true, Ordering::Relaxed);
 }
 
 pub fn result(text: impl Display) -> io::Result<()> {
-    write(io::stdout().lock(), &text)
+    write(anstream::stdout().lock(), &text)
 }
 
 pub fn message(text: impl Display) -> io::Result<()> {
@@ -45,7 +64,7 @@ pub fn message(text: impl Display) -> io::Result<()> {
 }
 
 pub fn warning(text: impl Display) -> io::Result<()> {
-    problem(format_args!("warning: {text}"))
+    problem(format_args!("{} {text}", toned("warning:", Tone::Caution)))
 }
 
 pub fn begin(text: impl Display) -> io::Result<()> {
@@ -80,11 +99,11 @@ pub fn update(text: impl Display) -> io::Result<()> {
 }
 
 pub fn done(text: impl Display) -> io::Result<()> {
-    message(format_args!("  ok  {text}"))
+    message(format_args!("  {}  {text}", toned("ok", Tone::Good)))
 }
 
 pub fn json(value: &impl Serialize) -> io::Result<()> {
-    result(serde_json::to_string(value)?)
+    write(io::stdout().lock(), &serde_json::to_string(value)?)
 }
 
 pub fn failure(error: &CliError, as_json: bool) -> io::Result<()> {
@@ -98,8 +117,13 @@ pub fn failure(error: &CliError, as_json: bool) -> io::Result<()> {
     let shown = output.as_ref().map_or_else(String::new, |output| {
         format!("\n  output:\n    {}", output.replace('\n', "\n    "))
     });
-    problem(format_args!("error: {text}{shown}\n  fix: {}", fix.text))?;
-    if as_json {
+    problem(format_args!(
+        "{} {text}{shown}\n  {} {}",
+        toned("error:", Tone::Bad),
+        toned("fix:", Tone::Heading),
+        fix.text
+    ))?;
+    if as_json && !matches!(error, CliError::NotCleaned(_)) {
         json_problem(error.code(), text, fix, output)?;
     }
     Ok(())
@@ -138,7 +162,7 @@ fn without_noise(output: &str) -> String {
 }
 
 fn problem(text: impl Display) -> io::Result<()> {
-    write(io::stderr().lock(), &text)
+    write(anstream::stderr().lock(), &text)
 }
 
 fn json_problem(code: &str, message: String, fix: Fix, output: Option<String>) -> io::Result<()> {

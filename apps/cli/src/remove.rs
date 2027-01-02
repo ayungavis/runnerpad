@@ -1,11 +1,19 @@
 use runner::{GitHubError, GitHubStatus, InstalledRunner, OncePerRepo, RepoName, inspect};
 use runner_adapters::{GitHubApi, RunnerHome, SystemServices};
+use serde::Serialize;
 
 use crate::{
+    add::Named,
     error::CliError,
     output,
     service::{self, find_all, find_one},
 };
+
+#[derive(Serialize)]
+struct Removal {
+    repo: String,
+    removed: Vec<Named>,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum Choice {
@@ -19,6 +27,7 @@ pub fn run(
     github: &GitHubApi,
     repo: &RepoName,
     choice: Choice,
+    json: bool,
 ) -> Result<(), CliError> {
     let _lock = home.lock()?;
     let runners = choose(home, repo, choice)?;
@@ -43,12 +52,17 @@ pub fn run(
                 service::label(runner, runners.len())
             ))?;
         }
-        delete(home, runner)?;
+        delete(home, runner, json)?;
     }
-    Ok(())
+    report(&runners, json)
 }
 
-pub fn run_local(home: &RunnerHome, repo: &RepoName, choice: Choice) -> Result<(), CliError> {
+pub fn run_local(
+    home: &RunnerHome,
+    repo: &RepoName,
+    choice: Choice,
+    json: bool,
+) -> Result<(), CliError> {
     let _lock = home.lock()?;
     let runners = choose(home, repo, choice)?;
     output::warning(
@@ -56,7 +70,17 @@ pub fn run_local(home: &RunnerHome, repo: &RepoName, choice: Choice) -> Result<(
     )?;
     uninstall(&runners)?;
     for runner in &runners {
-        delete(home, runner)?;
+        delete(home, runner, json)?;
+    }
+    report(&runners, json)
+}
+
+fn report(runners: &[InstalledRunner], json: bool) -> Result<(), CliError> {
+    if json {
+        output::json(&Removal {
+            repo: runners[0].repo.to_string(),
+            removed: runners.iter().map(Named::from).collect(),
+        })?;
     }
     Ok(())
 }
@@ -129,8 +153,11 @@ fn uninstall(runners: &[InstalledRunner]) -> Result<(), CliError> {
     Ok(())
 }
 
-fn delete(home: &RunnerHome, runner: &InstalledRunner) -> Result<(), CliError> {
+fn delete(home: &RunnerHome, runner: &InstalledRunner, json: bool) -> Result<(), CliError> {
     home.delete(runner)?;
+    if json {
+        return Ok(());
+    }
     output::result(format_args!("Removed the runner for {}", runner.title()))?;
     Ok(())
 }

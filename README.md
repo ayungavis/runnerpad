@@ -117,7 +117,7 @@ Show me the workflow change before editing. Never use --allow-public,
 `runnerpad remove` or `runnerpad clean` without asking me.
 ```
 
-For scripts, `up`, `list` and `doctor` accept `--json`. No command asks questions. Results go to stdout and messages to stderr. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
+For scripts, every command except `run` accepts `--json`. No command asks questions. Results go to stdout and messages to stderr. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
 
 With `--json`, a failed command prints the problem and its fix:
 
@@ -139,7 +139,7 @@ If one of GitHub's own programs failed, `output` holds what it printed. Run `com
 | --- | --- |
 | `runnerpad up [OWNER/REPO]` | Add a runner if there is none, start the repo's runners and wait until they are online. Defaults to the current folder's repo. `--count 2` makes sure there are at least two. Runners set up by an older version get automatic restart; on a Mac this restarts them briefly and skips any that are running a job |
 | `runnerpad doctor` | Check this machine and every runner, and print how to fix problems |
-| `runnerpad list` | Show every runner, its state on GitHub, its service and its disk use |
+| `runnerpad list` | Show every runner, its state on GitHub, its service and its disk use. `--json` also has its labels |
 | `runnerpad add OWNER/REPO` | Only register the first runner. Public repos are refused unless you pass `--allow-public`, here and in `up` |
 | `runnerpad start OWNER/REPO` | Install the services if needed, then start them |
 | `runnerpad stop OWNER/REPO` | Stop the services |
@@ -152,6 +152,8 @@ If one of GitHub's own programs failed, `output` holds what it printed. Run `com
 `start`, `stop` and `status` act on every runner of the repo, or on one with `--instance`. `runnerpad help COMMAND` shows every option.
 
 Every command accepts `--verbose`, which shows each request and everything GitHub's app prints, and `--quiet`, which only shows the result and problems. If a step fails, you see what GitHub's app printed without either.
+
+Colours are only used in a terminal. Set `NO_COLOR=1` to turn them off.
 
 You can press Ctrl-C at any time. `runnerpad` finishes the current step, then says how to continue. The exit code is then 130.
 
@@ -210,7 +212,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | `you lack admin access` | Check that your GitHub login has admin access to the repo |
 | `GitHub's limit for requests is reached` | Wait as long as the message says. Other programs that use the same login count too |
 | The repo was deleted, or you lost access | Run `runnerpad remove OWNER/REPO --local` to clean up only this machine |
-| `list` says `not_registered` | Run `runnerpad remove OWNER/REPO`, which deletes its checkouts, then `runnerpad up OWNER/REPO` |
+| `list` says `not registered` | Run `runnerpad remove OWNER/REPO`, which deletes its checkouts, then `runnerpad up OWNER/REPO` |
 | The disk is filling up | Run `runnerpad clean --dry-run` to see what it would free, then `runnerpad clean`. The next jobs are slower, because they download everything again |
 | A job fails for no clear reason | Read the logs in the `_diag` folder of that runner, for example `~/.runnerpad/repos/OWNER__REPO/_diag/` |
 

@@ -10,17 +10,60 @@ use runner::{GitHub, InstalledRunner, RepoName, ServiceState, inspect, service_s
 use runner_adapters::{
     RunnerHome, ServiceError, SystemServices, is_systemd_reachable, linger_command,
 };
+use serde::Serialize;
 
-use crate::{error::CliError, output};
+use crate::{
+    error::CliError,
+    list::service_tone,
+    output::{self, toned},
+};
 
 const START_SECONDS: u64 = 2;
 const STOP_SECONDS: u64 = 5;
 
-pub fn start(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
+#[derive(Serialize)]
+struct Report {
+    repo: String,
+    runners: Vec<Row>,
+}
+
+#[derive(Serialize)]
+struct Row {
+    instance: u32,
+    name: String,
+    service: ServiceState,
+}
+
+fn report(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
+    let runners = find_all(home, repo, instance)?;
+    let repo = runners[0].repo.to_string();
+    let runners = runners
+        .into_iter()
+        .map(|runner| Row {
+            instance: runner.instance,
+            service: service_state(&runner, &SystemServices),
+            name: runner.agent_name.unwrap_or_default(),
+        })
+        .collect();
+    Ok(output::json(&Report { repo, runners })?)
+}
+
+pub fn start(
+    home: &RunnerHome,
+    repo: &RepoName,
+    instance: Option<u32>,
+    json: bool,
+) -> Result<(), CliError> {
     let _lock = home.lock()?;
     for runner in find_all(home, repo, instance)? {
         start_runner(home, &runner)?;
+        if json {
+            continue;
+        }
         output::result(format_args!("The runner for {} is running", runner.title()))?;
+    }
+    if json {
+        report(home, repo, instance)?;
     }
     Ok(keep_after_logout()?)
 }
@@ -116,11 +159,22 @@ pub fn update(runner: &InstalledRunner, github: &impl GitHub) -> Result<(), CliE
     ))?)
 }
 
-pub fn stop(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
+pub fn stop(
+    home: &RunnerHome,
+    repo: &RepoName,
+    instance: Option<u32>,
+    json: bool,
+) -> Result<(), CliError> {
     let _lock = home.lock()?;
     for runner in find_all(home, repo, instance)? {
         ensure_stopped(&runner)?;
+        if json {
+            continue;
+        }
         output::result(format_args!("The runner for {} is stopped", runner.title()))?;
+    }
+    if json {
+        report(home, repo, instance)?;
     }
     Ok(())
 }
@@ -140,13 +194,21 @@ pub fn ensure_stopped(runner: &InstalledRunner) -> Result<(), ServiceError> {
     }
 }
 
-pub fn status(home: &RunnerHome, repo: &RepoName, instance: Option<u32>) -> Result<(), CliError> {
+pub fn status(
+    home: &RunnerHome,
+    repo: &RepoName,
+    instance: Option<u32>,
+    json: bool,
+) -> Result<(), CliError> {
+    if json {
+        return report(home, repo, instance);
+    }
     for runner in find_all(home, repo, instance)? {
         let state = service_state(&runner, &SystemServices);
         output::result(format_args!(
             "{} service: {}",
             runner.title(),
-            state.as_str()
+            toned(state.as_str(), service_tone(state))
         ))?;
     }
     Ok(())

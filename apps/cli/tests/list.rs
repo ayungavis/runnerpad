@@ -101,8 +101,8 @@ fn shows_every_runner_of_a_repo() {
 
     let outcome = machine.run(&["list"]);
     let rows: Vec<_> = outcome.stdout.lines().collect();
-    assert!(rows[0].starts_with("me/App  "), "{}", outcome.stdout);
-    assert!(rows[1].starts_with("me/App #2  "), "{}", outcome.stdout);
+    assert!(rows[1].starts_with("me/App  "), "{}", outcome.stdout);
+    assert!(rows[2].starts_with("me/App #2  "), "{}", outcome.stdout);
 }
 
 #[test]
@@ -148,10 +148,10 @@ fn keeps_going_when_one_repo_fails() {
     let outcome = machine.run(&["list"]);
     assert_eq!(outcome.code, Some(0));
     let rows: Vec<_> = outcome.stdout.lines().collect();
-    assert_eq!(rows.len(), 2);
-    assert!(rows[0].starts_with("me/App ") && rows[0].contains(" online "));
-    assert!(rows[0].contains("service: not_installed") && rows[0].ends_with("[self-hosted,app]"));
-    assert!(rows[1].contains(" unknown "));
+    assert_eq!(rows.len(), 3);
+    assert!(rows[1].starts_with("me/App ") && rows[1].contains(" online "));
+    assert!(rows[1].contains(" not installed "));
+    assert!(rows[2].starts_with("me/Broken ") && rows[2].contains(" unknown "));
     assert!(outcome.stderr.contains("me/Broken"), "{}", outcome.stderr);
 }
 
@@ -281,5 +281,5 @@ fn uses_a_folder_in_the_home_directory_by_default() {
             .env("HOME", &home)
             .env("USERPROFILE", &home),
     );
-    assert!(outcome.stdout.starts_with("me/App "), "{}", outcome.stderr);
+    assert!(outcome.stdout.contains("\nme/App "), "{}", outcome.stderr);
 }

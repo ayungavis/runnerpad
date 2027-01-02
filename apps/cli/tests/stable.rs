@@ -7,18 +7,21 @@ use serde_json::{Value, json};
 use support::{Machine, runner_entry};
 
 const COMMANDS: [(&str, &[&str]); 11] = [
-    ("add <OWNER/REPO>", &["--allow-public"]),
-    ("clean [OWNER/REPO]", &["--instance <NUMBER>", "--dry-run"]),
+    ("add <OWNER/REPO>", &["--allow-public", "--json"]),
+    (
+        "clean [OWNER/REPO]",
+        &["--instance <NUMBER>", "--dry-run", "--json"],
+    ),
     ("doctor", &["--json"]),
     ("list", &["--json"]),
     (
         "remove <OWNER/REPO>",
-        &["--instance <NUMBER>", "--all", "--local"],
+        &["--instance <NUMBER>", "--all", "--local", "--json"],
     ),
     ("run <OWNER/REPO>", &["--instance <NUMBER>"]),
-    ("start <OWNER/REPO>", &["--instance <NUMBER>"]),
-    ("status <OWNER/REPO>", &["--instance <NUMBER>"]),
-    ("stop <OWNER/REPO>", &["--instance <NUMBER>"]),
+    ("start <OWNER/REPO>", &["--instance <NUMBER>", "--json"]),
+    ("status <OWNER/REPO>", &["--instance <NUMBER>", "--json"]),
+    ("stop <OWNER/REPO>", &["--instance <NUMBER>", "--json"]),
     (
         "up [OWNER/REPO]",
         &[
@@ -28,8 +31,10 @@ const COMMANDS: [(&str, &[&str]); 11] = [
             "--json",
         ],
     ),
-    ("update", &[]),
+    ("update", &["--json"]),
 ];
+
+const EVERYWHERE: [&str; 2] = ["--verbose", "--quiet"];
 
 fn help(machine: &Machine, arguments: &[&str]) -> String {
     let outcome = machine.run(arguments);
@@ -93,10 +98,10 @@ fn keeps_every_command_and_option() {
             .replace(" [OPTIONS]", "")
             .replace(".exe", "");
         assert_eq!(usage_line, format!("Usage: runnerpad {usage}"));
-        for option in options {
+        for option in options.iter().chain(&EVERYWHERE) {
             let is_listed = help
                 .lines()
-                .any(|line| line.trim_start().starts_with(&format!("{option} ")));
+                .any(|line| format!(" {line} ").contains(&format!(" {option} ")));
             assert!(is_listed, "{name} lost {option}:\n{help}");
         }
     }
