@@ -6,6 +6,10 @@ Set up and manage self-hosted GitHub Actions runners on your own Mac, Linux or W
 
 GitHub's runner app serves one repo per copy on a personal account. `runnerpad` downloads the app, verifies it, and registers, starts and removes a separate copy for each runner.
 
+![Terminal recording: in a project folder, "runnerpad up" registers a runner, starts it and reports it online. "runnerpad doctor" then finds no problems.](.github/demo.gif)
+
+A real setup on a Mac. GitHub's runner app was downloaded beforehand, and the waiting is cut.
+
 ## Requirements
 
 - One of these machines:
