@@ -2,11 +2,12 @@
 
 Notable changes to `runnerpad`. To update, run the install command from the [README](README.md) again, then `runnerpad doctor`.
 
-## Unreleased
+## 1.0.0 (2027-01-02)
+
+The first stable version. Commands, options, exit codes and JSON output now stay compatible in every `1.x` update, and runners you already have keep working. The README lists the details.
 
 ### Added
 
-- From `1.0.0` on, commands, options, exit codes and JSON output stay compatible. The README lists the details.
 - A security policy and a private way to report security problems.
 
 ### Changed
