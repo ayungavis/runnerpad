@@ -161,6 +161,8 @@ gh attestation verify runnerpad-aarch64-apple-darwin.tar.gz --repo ayungavis/run
 
 The Windows program has no paid Microsoft signature, so some antivirus programs may warn about it.
 
+To report a security problem, see [SECURITY.md](SECURITY.md).
+
 ## Troubleshooting
 
 | Problem | What to do |
